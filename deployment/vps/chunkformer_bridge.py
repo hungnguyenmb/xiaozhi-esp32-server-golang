@@ -144,6 +144,37 @@ def load_vocab(path):
     return vocab
 
 
+def build_pyctcdecode_labels(vocab, blank_id=0):
+    """Convert {id: token} vocab to dense label list for pyctcdecode BPE mode."""
+    size = max(vocab) + 1
+    labels = []
+    for idx in range(size):
+        tok = vocab.get(idx, "")
+        if idx == blank_id or tok == "<blank>":
+            labels.append("")
+        elif tok == "<unk>":
+            labels.append("\u2047")
+        elif tok == "<sos/eos>":
+            labels.append("\u2048")
+        else:
+            labels.append(tok)
+    return labels
+
+
+def load_hotwords(path):
+    if not path:
+        return []
+    p = Path(path)
+    if not p.is_file():
+        return []
+    words = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        item = line.strip()
+        if item and not item.startswith("#"):
+            words.append(item)
+    return words
+
+
 def load_recognizer(model_dir, threads):
     import onnxruntime as ort
     from prepare_chunkformer import verify_model
@@ -167,6 +198,25 @@ def load_recognizer(model_dir, threads):
     num_mel_bins = int(feat.get("num_mel_bins", meta.get("feat_dim", 80)))
     frame_length = int(feat.get("frame_length", 25))
     frame_shift = int(feat.get("frame_shift", 10))
+
+    decoder_mode = os.environ.get("CHUNKFORMER_DECODER", "beam").strip().lower()
+    beam_width = int(os.environ.get("CHUNKFORMER_BEAM_WIDTH", "16"))
+    hotword_weight = float(os.environ.get("CHUNKFORMER_HOTWORD_WEIGHT", "10.0"))
+    hotwords = load_hotwords(os.environ.get("CHUNKFORMER_HOTWORDS_PATH", ""))
+    lm_path_env = os.environ.get("CHUNKFORMER_LM_PATH", "").strip()
+    lm_path = lm_path_env if lm_path_env and Path(lm_path_env).is_file() else None
+
+    beam_decoder = None
+    if decoder_mode == "beam":
+        from pyctcdecode import build_ctcdecoder
+
+        labels = build_pyctcdecode_labels(vocab, blank_id=blank_id)
+        beam_decoder = build_ctcdecoder(
+            labels=labels,
+            kenlm_model_path=lm_path,
+            alpha=float(os.environ.get("CHUNKFORMER_LM_ALPHA", "0.5")),
+            beta=float(os.environ.get("CHUNKFORMER_LM_BETA", "1.0")),
+        )
 
     sess_opts = ort.SessionOptions()
     sess_opts.intra_op_num_threads = int(threads)
@@ -230,44 +280,87 @@ def load_recognizer(model_dir, threads):
             offset += chunk_size
         full_enc = np.concatenate(outs, axis=1)
         (log_probs,) = ctc.run(["log_probs"], {"enc_out": full_enc})
-        hyp = np.asarray(log_probs)[0].argmax(axis=-1).tolist()
+        logits = np.asarray(log_probs)[0]
+        if beam_decoder is not None:
+            text = beam_decoder.decode(
+                logits,
+                beam_width=beam_width,
+                hotwords=hotwords or None,
+                hotword_weight=hotword_weight,
+            )
+            return text.replace("\u2047", "").replace("\u2048", "").strip()
+        hyp = logits.argmax(axis=-1).tolist()
         tokens = ctc_collapse(hyp, blank_id=blank_id)
         return "".join(vocab.get(t, "") for t in tokens).replace("\u2581", " ").strip()
 
-    # Nonzero input exercises fbank + encoder + CTC rather than the zero-audio bypass.
+    # Nonzero input exercises fbank + encoder + CTC + decoder rather than zero-audio bypass.
     recognize((np.ones(SAMPLE_RATE, dtype="<i2") * 2).tobytes())
-    return recognize, manifest
+    runtime_info = {
+        **manifest,
+        "decoder": "beam" if beam_decoder is not None else "greedy",
+        "beam_width": beam_width if beam_decoder is not None else 1,
+        "hotwords_count": len(hotwords),
+        "lm_loaded": lm_path is not None,
+    }
+    return recognize, runtime_info
 
 
 def make_app(recognize=None, *, capacity=4, timeout=30, max_connections=16,
-             max_audio_bytes=MAX_AUDIO_BYTES):
+             max_audio_bytes=MAX_AUDIO_BYTES, keepwarm_interval_s=None):
     connections = set()
     connection_lock = asyncio.Lock()
     state = {"ready": False, "model": None}
+    if keepwarm_interval_s is None:
+        keepwarm_interval_s = int(os.environ.get("CHUNKFORMER_KEEPWARM_INTERVAL_S", "600"))
     app = web.Application()
+
+    async def keep_warm_loop(worker):
+        pulse = (np.ones(SAMPLE_RATE // 2, dtype="<i2") * 2).tobytes()
+        while True:
+            await asyncio.sleep(keepwarm_interval_s)
+            if not state["ready"] or worker.running or not worker.queue.empty():
+                continue
+            try:
+                fut = worker.submit(pulse)
+                await asyncio.wait_for(fut, timeout=timeout)
+                LOG.info("ASR keep-warm pulse completed")
+            except (BusyError, TimeoutError, RuntimeError):
+                pass
 
     async def on_startup(application):
         if recognize is None:
             model_dir = Path(os.environ.get("MODEL_DIR", "/models"))
             threads = int(os.environ.get("CHUNKFORMER_THREADS", "2"))
-            loaded, manifest = await asyncio.get_running_loop().run_in_executor(
+            loaded, info = await asyncio.get_running_loop().run_in_executor(
                 None, load_recognizer, model_dir, threads
             )
             state["model"] = {
-                "source": manifest["source"],
-                "revision": manifest["revision"],
-                "quantization": manifest["quantization"],
+                "source": info["source"],
+                "revision": info["revision"],
+                "quantization": info["quantization"],
+                "chunk_config": info["chunk_config"],
+                "decoder": info["decoder"],
+                "beam_width": info["beam_width"],
+                "hotwords_count": info["hotwords_count"],
+                "lm_loaded": info["lm_loaded"],
+                "keepwarm_interval_s": keepwarm_interval_s,
             }
             worker = InferenceQueue(loaded, capacity=capacity, timeout=timeout)
         else:
-            state["model"] = {"source": "injected"}
+            state["model"] = {"source": "injected", "keepwarm_interval_s": keepwarm_interval_s}
             worker = InferenceQueue(recognize, capacity=capacity, timeout=timeout)
         worker.start()
         application["queue"] = worker
+        if keepwarm_interval_s > 0:
+            application["keepwarm_task"] = asyncio.create_task(keep_warm_loop(worker))
         state["ready"] = True
 
     async def on_cleanup(application):
         state["ready"] = False
+        keepwarm = application.get("keepwarm_task")
+        if keepwarm is not None:
+            keepwarm.cancel()
+            await asyncio.gather(keepwarm, return_exceptions=True)
         for ws in list(connections):
             await ws.close(code=1001, message=b"Server shutting down")
         if "queue" in application:

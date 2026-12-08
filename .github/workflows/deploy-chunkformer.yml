@@ -2,7 +2,7 @@ name: ChunkFormer ASR (CI and explicit deployment)
 
 on:
   push:
-    branches: [production, feat/chunkformer-asr]
+    branches: [production, feat/chunkformer-asr, feat/chunkformer-v2]
     paths:
       - 'deployment/vps/*chunkformer*'
       - '.github/workflows/deploy-chunkformer.yml'
@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'trial: sidecar; benchmark: A/B; activate: global ASR; rollback: previous'
+        description: 'trial/upgrade: sidecar; benchmark: eval; activate: global ASR; rollback: previous'
         type: choice
-        options: [trial, benchmark, activate, rollback]
+        options: [trial, upgrade, benchmark, activate, rollback]
         default: trial
       benchmark_run:
         description: 'Evidence URL/report for activation (WER/CER, latency, TTS load)'
@@ -47,14 +47,15 @@ jobs:
         env:
           CHUNKFORMER_IMAGE: xiaozhi-chunkformer:validation
           CHUNKFORMER_MODEL_DIR: /tmp/chunkformer-model
+          CHUNKFORMER_CONFIG_DIR: /tmp/chunkformer-config
         run: |
-          mkdir -p deployment/vps/runtime
+          mkdir -p deployment/vps/runtime/chunkformer-config
           touch deployment/vps/runtime/vieneu.env
           docker compose -f deployment/vps/compose.yaml -f deployment/vps/compose.chunkformer.yaml config --no-env-resolution --quiet
 
   build:
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.action == 'trial'
+    if: github.event_name != 'workflow_dispatch' || inputs.action == 'trial' || inputs.action == 'upgrade'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -146,7 +147,7 @@ jobs:
               raise SystemExit('Activation requires benchmark evidence. Run trial first.')
           PY
       - name: Download tested trial payload
-        if: inputs.action == 'trial'
+        if: inputs.action == 'trial' || inputs.action == 'upgrade'
         uses: actions/download-artifact@v4
         with:
           name: chunkformer-release

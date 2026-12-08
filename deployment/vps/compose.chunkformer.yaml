@@ -7,10 +7,17 @@ services:
     environment:
       MODEL_DIR: /models
       CHUNKFORMER_THREADS: "2"
+      CHUNKFORMER_DECODER: "beam"
+      CHUNKFORMER_BEAM_WIDTH: "16"
+      CHUNKFORMER_HOTWORD_WEIGHT: "10.0"
+      CHUNKFORMER_HOTWORDS_PATH: "/config/hotwords.txt"
+      CHUNKFORMER_LM_PATH: "/config/lm.bin"
+      CHUNKFORMER_KEEPWARM_INTERVAL_S: "600"
       OMP_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "1"
     volumes:
       - ${CHUNKFORMER_MODEL_DIR:?Set versioned model directory}:/models:ro
+      - ${CHUNKFORMER_CONFIG_DIR:-./runtime/chunkformer-config}:/config:ro
     mem_limit: 3g
     cpus: 3
     read_only: true

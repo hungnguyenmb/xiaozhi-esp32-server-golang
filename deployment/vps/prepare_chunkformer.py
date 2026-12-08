@@ -36,6 +36,7 @@ def verify_model(root):
         "exporter_repo",
         "exporter_revision",
         "quantization",
+        "chunk_config",
         "language",
         "runtime",
         "conversion",
@@ -98,6 +99,7 @@ def convert(output):
         allow_patterns=["config.yaml", "global_cmvn", "pytorch_model.bin", "vocab.txt", "*.json"],
     )
 
+    chunk_cfg = spec["chunk_config"]
     with tempfile.TemporaryDirectory(prefix="chunkformer-fp32-") as tmp:
         fp32_dir = Path(tmp)
         subprocess.run(
@@ -108,11 +110,11 @@ def convert(output):
                 source,
                 "--streaming",
                 "--chunk-size",
-                "64",
+                str(chunk_cfg["chunk_size"]),
                 "--left-context",
-                "128",
+                str(chunk_cfg["left_context"]),
                 "--right-context",
-                "16",
+                str(chunk_cfg["right_context"]),
                 "--out-dir",
                 str(fp32_dir),
             ],
