@@ -199,6 +199,7 @@ def load_recognizer(model_dir, threads):
     heads = int(meta["attention_heads"])
     d_out = int(meta["encoder_output_size"])
     conv_lorder = int(meta["cnn_lorder"])
+    subsampling = int(meta.get("subsampling_rate", 8))
     feat = meta.get("feature", {})
     sample_rate = int(feat.get("sample_rate", SAMPLE_RATE))
     num_mel_bins = int(feat.get("num_mel_bins", meta.get("feat_dim", 80)))
@@ -207,7 +208,7 @@ def load_recognizer(model_dir, threads):
 
     decoder_mode = os.environ.get("CHUNKFORMER_DECODER", "beam").strip().lower()
     beam_width = int(os.environ.get("CHUNKFORMER_BEAM_WIDTH", "16"))
-    hotword_weight = float(os.environ.get("CHUNKFORMER_HOTWORD_WEIGHT", "10.0"))
+    hotword_weight = float(os.environ.get("CHUNKFORMER_HOTWORD_WEIGHT", "3.0"))
     hotwords = load_hotwords(os.environ.get("CHUNKFORMER_HOTWORDS_PATH", ""))
     lm_path_env = os.environ.get("CHUNKFORMER_LM_PATH", "").strip()
     lm_path = lm_path_env if lm_path_env and Path(lm_path_env).is_file() else None
@@ -217,9 +218,11 @@ def load_recognizer(model_dir, threads):
         from pyctcdecode import build_ctcdecoder
 
         labels = build_pyctcdecode_labels(vocab, blank_id=blank_id)
+        unigrams = [tok.lstrip("\u2581") for tok in vocab.values() if tok.startswith("\u2581") and len(tok) > 1]
         beam_decoder = build_ctcdecoder(
             labels=labels,
             kenlm_model_path=lm_path,
+            unigrams=unigrams,
             alpha=float(os.environ.get("CHUNKFORMER_LM_ALPHA", "0.5")),
             beta=float(os.environ.get("CHUNKFORMER_LM_BETA", "1.0")),
         )
@@ -286,7 +289,8 @@ def load_recognizer(model_dir, threads):
             offset += chunk_size
         full_enc = np.concatenate(outs, axis=1)
         (log_probs,) = ctc.run(["log_probs"], {"enc_out": full_enc})
-        logits = np.asarray(log_probs)[0]
+        n_valid = max(1, (t + subsampling - 1) // subsampling)
+        logits = np.asarray(log_probs)[0, :n_valid]
         if beam_decoder is not None:
             text = beam_decoder.decode(
                 logits,
