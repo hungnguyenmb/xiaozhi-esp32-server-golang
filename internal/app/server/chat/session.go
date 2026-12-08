@@ -91,8 +91,9 @@ type ChatSession struct {
 	lastActivationFalseAt time.Time
 
 	// Close 保护，防止多次关闭
-	closeOnce sync.Once
-	closing   atomic.Bool
+	closeOnce   sync.Once
+	goodbyeOnce sync.Once
+	closing     atomic.Bool
 
 	// stopSpeaking 保护，防止与 AddAsrResultToQueue/HandleWelcome 并发冲突
 	stopSpeakingMu sync.Mutex
@@ -702,10 +703,10 @@ func resolveDetectAction(text string, enableGreeting bool, welcomeAlreadySpoken 
 	if text == "" {
 		return detectActionSilent
 	}
+	if enableGreeting && !welcomeAlreadySpoken {
+		return detectActionWelcome
+	}
 	if enableGreeting && isWakeupWord(text) {
-		if !welcomeAlreadySpoken {
-			return detectActionWelcome
-		}
 		if autoListenActive {
 			return detectActionSilent
 		}
@@ -868,7 +869,7 @@ func (s *ChatSession) HandleNotActivated() {
 }
 
 func (s *ChatSession) HandleWelcome() {
-	greetingText := s.GetRandomGreeting()
+	fallbackGreeting := "Xin chào, mình nghe đây, bạn cần giúp gì nào?"
 
 	s.stopSpeakingMu.Lock()
 	defer s.stopSpeakingMu.Unlock()
@@ -889,7 +890,18 @@ func (s *ChatSession) HandleWelcome() {
 	s.clientState.IsWelcomePlaying = true
 	s.beginWelcomePlaybackWait()
 
-	go func(ctx context.Context, greetingText string) {
+	go func(ctx context.Context) {
+		if ctx.Err() != nil || s.clientState.Ctx.Err() != nil {
+			s.completeWelcomePlaybackWait(false)
+			return
+		}
+
+		greetingText := fallbackGreeting
+		if s.llmManager != nil {
+			wakeInstruction := "[Hệ thống] Người dùng vừa gọi từ khóa đánh thức robot để bắt đầu trò chuyện. Hãy nói đúng 1 câu chào mở đầu thật ngắn gọn (dưới 15 từ), tự nhiên và thân thiện theo đúng vai trò, cách xưng hô và lời chào (nếu có) được mô tả trong hướng dẫn của bạn."
+			greetingText = s.llmManager.GeneratePromptAwareShortText(ctx, wakeInstruction, fallbackGreeting)
+		}
+
 		if ctx.Err() != nil || s.clientState.Ctx.Err() != nil {
 			s.completeWelcomePlaybackWait(false)
 			return
@@ -899,13 +911,18 @@ func (s *ChatSession) HandleWelcome() {
 		err := s.ttsManager.handleTextResponse(ctx, llm_common.LLMResponseStruct{Text: greetingText}, true)
 		s.ttsManager.EnqueueTtsStopWithReason(s.clientState.Ctx, "HandleWelcome natural end")
 		s.ttsManager.RequestTurnEnd(ctx, err)
-	}(ctx, greetingText)
+	}(ctx)
 }
 
 func (a *ChatSession) checkExitWords(text string) bool {
-	exitWords := []string{"再见", "退下吧", "退出", "退出对话"}
+	lowerText := strings.ToLower(strings.TrimSpace(text))
+	exitWords := []string{
+		"再见", "退下吧", "退出", "退出对话",
+		"tạm biệt", "tam biet", "bye", "ngủ đi", "ngu di", "nghỉ đi", "nghi di",
+		"dừng trò chuyện", "kết thúc trò chuyện",
+	}
 	for _, word := range exitWords {
-		if strings.Contains(text, word) {
+		if strings.Contains(lowerText, word) {
 			return true
 		}
 	}
@@ -1538,36 +1555,102 @@ func (s *ChatSession) ClearChatTextQueue() {
 
 // DoExitChat 执行退出聊天逻辑（发送再见语并关闭会话）
 func (s *ChatSession) DoExitChat() {
-	// 友好的再见语
-	goodbyeText := "好的，再见！期待下次与您聊天～"
+	s.speakGoodbyeAndClose(chatSessionCloseReasonExplicitExit)
+}
 
-	// 保存一条 assistant 角色的消息
-	goodbyeMsg := schema.AssistantMessage(goodbyeText, nil)
-	if err := s.llmManager.AddLlmMessage(s.clientState.Ctx, goodbyeMsg); err != nil {
-		log.Errorf("保存再见消息失败: %v", err)
+// DoIdleTimeoutGoodbye 在音频空闲超时后播报一条简短的告别语，再关闭会话回到 IDLE。
+func (s *ChatSession) DoIdleTimeoutGoodbye() {
+	if s == nil {
+		return
 	}
-
-	// 获取 context
-	sessionCtx := s.clientState.SessionCtx.Get(s.clientState.Ctx)
-	ctx := s.clientState.AfterAsrSessionCtx.Get(sessionCtx)
-
-	// 发送 TTS 再见语
-	s.ttsManager.EnqueueTtsStartWithReason(ctx, "ChatSession.processGoodbye")
-
-	err := s.ttsManager.handleTextResponse(ctx, llm_common.LLMResponseStruct{
-		Text:    goodbyeText,
-		IsStart: true,
-		IsEnd:   true,
-	}, true) // 同步处理，等待TTS完成
-
-	if err != nil {
-		log.Errorf("发送再见语失败: %v", err)
+	if s.llmManager == nil || s.ttsManager == nil || s.clientState == nil || !s.ttsManager.senderLoopActive.Load() {
+		s.CloseWithReason(chatSessionCloseReasonAudioIdleTimeout)
+		return
 	}
+	go s.speakGoodbyeAndClose(chatSessionCloseReasonAudioIdleTimeout)
+}
 
-	s.ttsManager.RequestTurnEnd(ctx, err)
-	s.ttsManager.EnqueueTtsStopWithReason(ctx, "ChatSession.processGoodbye")
-	// 关闭会话
-	s.CloseWithReason(chatSessionCloseReasonExplicitExit)
+func (s *ChatSession) speakGoodbyeAndClose(reason string) {
+	if s == nil {
+		return
+	}
+	s.goodbyeOnce.Do(func() {
+		defer s.CloseWithReason(reason)
+
+		if s.IsClosing() || s.clientState == nil || s.ttsManager == nil {
+			return
+		}
+		if s.clientState.Ctx.Err() != nil {
+			return
+		}
+
+		// Block further ASR audio while speaking the farewell
+		s.clientState.AudioInput.Block()
+
+		var instruction, fallback string
+		if reason == chatSessionCloseReasonAudioIdleTimeout {
+			instruction = "[Hệ thống] Người dùng đã im lặng khá lâu nên phiên trò chuyện sắp tạm nghỉ. Hãy nói đúng 1 câu chào tạm biệt thật ngắn gọn (dưới 15 từ), tự nhiên theo đúng vai trò và cách xưng hô của bạn, nhắc nhẹ khi nào cần thì gọi lại."
+			fallback = "Lâu rồi không thấy bạn nói gì, mình tạm nghỉ nhé, cần gì cứ gọi lại mình."
+		} else {
+			instruction = "[Hệ thống] Người dùng vừa chào tạm biệt để kết thúc cuộc trò chuyện. Hãy đáp lại đúng 1 câu chào tạm biệt thật ngắn gọn (dưới 15 từ), thân thiện theo đúng vai trò và cách xưng hô của bạn."
+			fallback = "Tạm biệt bạn nhé, hẹn gặp lại bạn lần sau."
+		}
+
+		sessionCtx := s.clientState.SessionCtx.Get(s.clientState.Ctx)
+		ctx := s.clientState.AfterAsrSessionCtx.Get(sessionCtx)
+		if ctx.Err() != nil {
+			ctx = s.clientState.Ctx
+		}
+
+		goodbyeText := fallback
+		if s.llmManager != nil {
+			goodbyeText = s.llmManager.GeneratePromptAwareShortText(ctx, instruction, fallback)
+			goodbyeMsg := schema.AssistantMessage(goodbyeText, nil)
+			if err := s.llmManager.AddLlmMessage(s.clientState.Ctx, goodbyeMsg); err != nil {
+				log.Errorf("保存再见消息失败: %v", err)
+			}
+		}
+
+		s.ttsManager.EnqueueTtsStartWithReason(ctx, "ChatSession.processGoodbye")
+		err := s.ttsManager.handleTextResponse(ctx, llm_common.LLMResponseStruct{
+			Text:    goodbyeText,
+			IsStart: true,
+			IsEnd:   true,
+		}, true)
+		if err != nil {
+			log.Errorf("发送再见语失败: %v", err)
+		}
+
+		s.ttsManager.RequestTurnEnd(ctx, err)
+		s.ttsManager.EnqueueTtsStopWithReason(ctx, "ChatSession.processGoodbye")
+
+		// Wait for runSenderLoop to stream all Opus frames + completion grace before closing transport
+		if err == nil && s.ttsManager.senderLoopActive.Load() {
+			s.waitForTtsDrain(10 * time.Second)
+		}
+	})
+}
+
+func (s *ChatSession) waitForTtsDrain(maxWait time.Duration) {
+	if s == nil || s.ttsManager == nil {
+		return
+	}
+	deadline := time.Now().Add(maxWait)
+	// Give runSenderLoop a moment to pick up EnqueueTtsStart before checking ttsActive
+	time.Sleep(100 * time.Millisecond)
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for time.Now().Before(deadline) {
+		if !s.ttsManager.ttsActive.Load() {
+			time.Sleep(150 * time.Millisecond)
+			return
+		}
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *ChatSession) Close() {

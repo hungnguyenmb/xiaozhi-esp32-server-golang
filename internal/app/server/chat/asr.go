@@ -96,7 +96,7 @@ func (a *ASRManager) runAudioIdleTimeoutWatchdog(ctx context.Context) {
 					state.GetMaxIdleDuration(),
 				)
 				if a.session != nil {
-					a.session.CloseWithReason(chatSessionCloseReasonAudioIdleTimeout)
+					a.session.DoIdleTimeoutGoodbye()
 				} else {
 					state.ClearAudioIdleTimeoutPending()
 				}
@@ -789,7 +789,7 @@ func (a *ASRManager) StartAsrRecognitionLoop(
 			state.ClearAudioIdleTimeoutPending()
 			log.Infof("音频空闲超时收口完成: device=%s, reason=%s", state.DeviceID, reason)
 			if a.session != nil {
-				a.session.CloseWithReason(chatSessionCloseReasonAudioIdleTimeout)
+				a.session.DoIdleTimeoutGoodbye()
 				return
 			}
 			if onError != nil {
