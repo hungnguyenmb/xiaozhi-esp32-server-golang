@@ -35,7 +35,7 @@ const (
 type contextKey int
 
 const (
-	ttsPlaybackCompletionGrace time.Duration = 150 * time.Millisecond
+	ttsPlaybackCompletionGrace time.Duration = 450 * time.Millisecond
 	fullTextKey                contextKey    = iota
 	toolRoundMessagesKey
 	ttsTurnTrackerKey
