@@ -35,7 +35,7 @@ def build_tts_settings(env_values, *, voice=None, max_concurrency=24, max_retrie
         "voice": selected_voice,
         "response_format": env_values.get("VIENEU_CLOUD_FORMAT", "mp3").strip(),
         "speed": float(env_values.get("VIENEU_CLOUD_SPEED", "1.0")),
-        "stream": True,
+        "stream": False,
         "max_concurrency": int(env_values.get("VIENEU_CLOUD_MAX_CONCURRENCY", str(max_concurrency))),
         "max_retries": int(env_values.get("VIENEU_CLOUD_MAX_RETRIES", str(max_retries))),
     }

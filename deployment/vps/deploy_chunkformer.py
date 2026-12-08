@@ -107,7 +107,18 @@ def install(payload, manager, *, allow_active=False):
             "# Thêm mỗi cụm từ khóa / tên riêng một dòng để ưu tiên nhận dạng\n"
             "Tam Quốc\n"
             "Gia Cát Lượng\n"
-            "Tiểu Trí\n",
+            "Tiểu Trí\n"
+            "mười\n"
+            "hai mươi\n"
+            "ba mươi\n"
+            "bốn mươi\n"
+            "năm mươi\n"
+            "sáu mươi\n"
+            "bảy mươi\n"
+            "tám mươi\n"
+            "chín mươi\n"
+            "một trăm\n"
+            "phần trăm\n",
             encoding="utf-8",
         )
         hotwords_file.chmod(0o644)
