@@ -218,11 +218,9 @@ def load_recognizer(model_dir, threads):
         from pyctcdecode import build_ctcdecoder
 
         labels = build_pyctcdecode_labels(vocab, blank_id=blank_id)
-        unigrams = [tok.lstrip("\u2581") for tok in vocab.values() if tok.startswith("\u2581") and len(tok) > 1]
         beam_decoder = build_ctcdecoder(
             labels=labels,
             kenlm_model_path=lm_path,
-            unigrams=unigrams,
             alpha=float(os.environ.get("CHUNKFORMER_LM_ALPHA", "0.5")),
             beta=float(os.environ.get("CHUNKFORMER_LM_BETA", "1.0")),
         )
