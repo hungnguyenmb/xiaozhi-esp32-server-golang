@@ -23,11 +23,16 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="Trạng thái" width="130">
+        <el-table-column label="Trạng thái" width="160">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ready' ? 'success' : 'warning'">
-              {{ row.status === 'ready' ? 'Đã có model' : 'Chưa train' }}
-            </el-tag>
+            <el-space direction="vertical" :size="4" alignment="flex-start">
+              <el-tag :type="row.status === 'ready' ? 'success' : 'warning'">
+                {{ row.status === 'ready' ? 'Đã có model' : 'Chưa train' }}
+              </el-tag>
+              <el-tag v-if="row.is_active" type="primary" effect="dark" size="small">
+                Đang dùng trên robot
+              </el-tag>
+            </el-space>
           </template>
         </el-table-column>
 
@@ -57,7 +62,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="Thao tác" min-width="340" fixed="right">
+        <el-table-column label="Thao tác" min-width="430" fixed="right">
           <template #default="{ row }">
             <el-space wrap>
               <el-button size="small" type="primary" plain @click="downloadNotebook(row)">
@@ -65,6 +70,23 @@
               </el-button>
               <el-button size="small" type="success" plain @click="triggerUpload(row)">
                 Upload .tflite
+              </el-button>
+              <el-button
+                v-if="row.status === 'ready'"
+                size="small"
+                type="warning"
+                :loading="pushingId === row.id"
+                @click="pushToRobots(row)"
+              >
+                Đẩy xuống robot ngay
+              </el-button>
+              <el-button
+                v-if="row.status === 'ready' && !row.is_active"
+                size="small"
+                type="primary"
+                @click="activateItem(row)"
+              >
+                Kích hoạt OTA
               </el-button>
               <el-button
                 v-if="row.status === 'ready'"
@@ -183,6 +205,7 @@ const editingId = ref(null)
 const formRef = ref()
 const fileInputRef = ref()
 const uploadingRow = ref(null)
+const pushingId = ref(null)
 
 const form = reactive({
   phrase: '',
@@ -344,6 +367,29 @@ const triggerUpload = (row) => {
   if (fileInputRef.value) {
     fileInputRef.value.value = ''
     fileInputRef.value.click()
+  }
+}
+
+const activateItem = async (row) => {
+  try {
+    const res = await api.post(`/admin/wake-words/${row.id}/activate`)
+    ElMessage.success(res.data?.message || 'Đã kích hoạt từ khóa OTA')
+    await loadItems()
+  } catch (err) {
+    ElMessage.error(err?.response?.data?.error || 'Kích hoạt thất bại')
+  }
+}
+
+const pushToRobots = async (row) => {
+  pushingId.value = row.id
+  try {
+    const res = await api.post(`/admin/wake-words/${row.id}/push`, {})
+    ElMessage.success(res.data?.message || 'Đã đẩy lệnh cập nhật xuống robot')
+    await loadItems()
+  } catch (err) {
+    ElMessage.error(err?.response?.data?.error || 'Đẩy xuống robot thất bại')
+  } finally {
+    pushingId.value = null
   }
 }
 

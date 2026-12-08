@@ -1232,6 +1232,13 @@ func (c *ChatManager) SendNotify(audioURL string, subtitles []NotifySubtitle) er
 	return c.serverTransport.SendNotify(audioURL, subtitles)
 }
 
+func (c *ChatManager) SendRawCmd(cmdBytes []byte) error {
+	if c == nil || c.serverTransport == nil || c.serverTransport.IsClosed() {
+		return fmt.Errorf("device transport is closed")
+	}
+	return c.serverTransport.SendCmd(cmdBytes)
+}
+
 func (c *ChatManager) InjectMessage(message string, skipLlm bool, autoListen bool) error {
 	c.cancelRetainedSessionCleanup("inject_message")
 	if err := c.prepareSpeakPathForInjectedSpeech(message, autoListen); err != nil {

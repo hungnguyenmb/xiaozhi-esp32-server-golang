@@ -168,6 +168,16 @@ type OtaResponse struct {
 	Firmware   FirmwareInfo    `json:"firmware"`
 	Activation *ActivationInfo `json:"activation,omitempty"`
 	Websocket  WebsocketInfo   `json:"websocket"`
+	WakeWord   *WakeWordInfo   `json:"wake_word,omitempty"`
+}
+
+type WakeWordInfo struct {
+	Slug              string  `json:"slug"`
+	Phrase            string  `json:"phrase"`
+	SHA256            string  `json:"sha256"`
+	ProbabilityCutoff float64 `json:"probability_cutoff"`
+	SlidingWindowSize int     `json:"sliding_window_size"`
+	Url               string  `json:"url"`
 }
 
 type WebsocketInfo struct {
