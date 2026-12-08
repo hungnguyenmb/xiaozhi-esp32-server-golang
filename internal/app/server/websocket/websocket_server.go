@@ -124,6 +124,7 @@ func (s *WebSocketServer) Start() error {
 	http.HandleFunc("/xiaozhi/v1/", s.handleChat)
 	http.HandleFunc("/xiaozhi/ota/", s.handleOta)
 	http.HandleFunc("/xiaozhi/ota/activate", s.handleOtaActivate)
+	http.HandleFunc("/xiaozhi/wake-words/", s.handleWakeWordModel)
 	http.HandleFunc("/mcp", s.handleMCPWebSocket)
 	http.HandleFunc("/ws/openclaw", s.handleOpenClawWebSocket)
 	http.HandleFunc("/xiaozhi/api/mcp/tools/", s.handleMCPAPI)

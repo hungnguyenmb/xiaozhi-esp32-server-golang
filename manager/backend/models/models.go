@@ -352,8 +352,10 @@ type WakeWord struct {
 	SlidingWindowSize int       `json:"sliding_window_size" gorm:"default:5"`
 	Status            string    `json:"status" gorm:"size:32;default:draft"` // draft | ready
 	Enabled           bool      `json:"enabled" gorm:"default:true"`
+	IsActive          bool      `json:"is_active" gorm:"default:false;index"`
 	ModelFileName     string    `json:"model_file_name" gorm:"size:255"`
 	ModelFileSize     int64     `json:"model_file_size" gorm:"default:0"`
+	ModelSHA256       string    `json:"model_sha256" gorm:"size:64"`
 	ManifestJSON      string    `json:"manifest_json" gorm:"type:text"`
 	Notes             string    `json:"notes" gorm:"type:text"`
 	CreatedAt         time.Time `json:"created_at"`

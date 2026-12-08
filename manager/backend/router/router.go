@@ -309,6 +309,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 				admin.GET("/wake-words/:id/model", adminController.DownloadWakeWordModel)
 				admin.GET("/wake-words/:id/manifest", adminController.DownloadWakeWordManifest)
 				admin.GET("/wake-words/:id/notebook", adminController.DownloadWakeWordNotebook)
+				admin.POST("/wake-words/:id/activate", adminController.ActivateWakeWord)
+				admin.POST("/wake-words/:id/push", adminController.PushWakeWordToDevices)
 
 				admin.GET("/ota-configs", adminController.GetOTAConfigs)
 				admin.POST("/ota-configs", adminController.CreateOTAConfig)

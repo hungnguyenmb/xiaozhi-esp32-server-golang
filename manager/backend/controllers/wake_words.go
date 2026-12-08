@@ -2,6 +2,8 @@ package controllers
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -377,16 +379,150 @@ func (ac *AdminController) UploadWakeWordModel(c *gin.Context) {
 		return
 	}
 
+	sum := sha256.Sum256(data)
 	item.ModelFileName = modelFileName
 	item.ModelFileSize = int64(len(data))
+	item.ModelSHA256 = hex.EncodeToString(sum[:])
 	item.Status = "ready"
 	item.ManifestJSON = buildWakeWordManifestJSON(&item)
 	if err := ac.DB.Save(&item).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Cập nhật trạng thái thất bại"})
 		return
 	}
+	if item.IsActive {
+		_ = writeActiveWakeWordMetadata(&item)
+	}
 
 	c.JSON(http.StatusOK, gin.H{"data": item, "message": "Tải lên model .tflite thành công"})
+}
+
+func writeActiveWakeWordMetadata(item *models.WakeWord) error {
+	if err := os.MkdirAll(wakeWordStorageDir, 0755); err != nil {
+		return err
+	}
+	meta := map[string]interface{}{
+		"slug":                item.Slug,
+		"phrase":              item.Phrase,
+		"sha256":              item.ModelSHA256,
+		"probability_cutoff":  item.ProbabilityCutoff,
+		"sliding_window_size": item.SlidingWindowSize,
+		"model_file_name":     item.ModelFileName,
+	}
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmpPath := filepath.Join(wakeWordStorageDir, "active.json.tmp")
+	finalPath := filepath.Join(wakeWordStorageDir, "active.json")
+	if err := os.WriteFile(tmpPath, raw, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, finalPath)
+}
+
+func (ac *AdminController) setActiveWakeWord(item *models.WakeWord) error {
+	if err := ac.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.WakeWord{}).Where("id != ?", item.ID).Update("is_active", false).Error; err != nil {
+			return err
+		}
+		item.IsActive = true
+		item.Enabled = true
+		return tx.Save(item).Error
+	}); err != nil {
+		return err
+	}
+	return writeActiveWakeWordMetadata(item)
+}
+
+// ActivateWakeWord marks a ready wake word as the active OTA default for robots.
+func (ac *AdminController) ActivateWakeWord(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID không hợp lệ"})
+		return
+	}
+
+	var item models.WakeWord
+	if err := ac.DB.First(&item, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy từ khóa"})
+		return
+	}
+	if item.Status != "ready" || item.ModelFileName == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng upload file .tflite trước khi kích hoạt"})
+		return
+	}
+
+	if err := ac.setActiveWakeWord(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Kích hoạt từ khóa thất bại: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"data":    item,
+		"message": fmt.Sprintf("Đã kích hoạt từ khóa \"%s\" làm mặc định OTA", item.Phrase),
+	})
+}
+
+// PushWakeWordToDevices activates the wake word and pushes an instant WebSocket update command to online robots.
+func (ac *AdminController) PushWakeWordToDevices(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID không hợp lệ"})
+		return
+	}
+
+	var item models.WakeWord
+	if err := ac.DB.First(&item, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy từ khóa"})
+		return
+	}
+	if item.Status != "ready" || item.ModelFileName == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng upload file .tflite trước khi đẩy xuống robot"})
+		return
+	}
+
+	var req struct {
+		DeviceID string `json:"device_id"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	if err := ac.setActiveWakeWord(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không lưu được cấu hình kích hoạt: " + err.Error()})
+		return
+	}
+
+	if ac.WebSocketController == nil {
+		c.JSON(http.StatusOK, gin.H{
+			"data":    item,
+			"pushed":  false,
+			"message": "Đã kích hoạt OTA (robot sẽ tự cập nhật khi khởi động lại).",
+		})
+		return
+	}
+
+	params := map[string]interface{}{
+		"mode":                "wake_word_update",
+		"device_id":           strings.TrimSpace(req.DeviceID),
+		"slug":                item.Slug,
+		"phrase":              item.Phrase,
+		"sha256":              item.ModelSHA256,
+		"probability_cutoff":  item.ProbabilityCutoff,
+		"sliding_window_size": item.SlidingWindowSize,
+		"model_file_name":     item.ModelFileName,
+	}
+	if err := ac.WebSocketController.InjectMessageParamsToDevice(c.Request.Context(), params); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"data":    item,
+			"pushed":  false,
+			"message": "Đã kích hoạt OTA. Chưa đẩy tức thì được (" + err.Error() + "); robot sẽ tự tải khi khởi động lại.",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"data":    item,
+		"pushed":  true,
+		"message": fmt.Sprintf("Đã đẩy lệnh cập nhật từ khóa \"%s\" xuống robot đang online!", item.Phrase),
+	})
 }
 
 // DownloadWakeWordModel downloads the stored .tflite model file.
