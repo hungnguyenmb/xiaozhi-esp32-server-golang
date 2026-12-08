@@ -1087,6 +1087,41 @@ func (l *LLMManager) DoLLmRequest(ctx context.Context, userMessage *schema.Messa
 	return nil
 }
 
+// GeneratePromptAwareShortText generates a short 1-sentence utterance (such as a wake-up
+// greeting or goodbye) that respects the configured global and per-agent system prompts
+// without triggering tool calls or polluting dialogue history with synthetic user prompts.
+func (l *LLMManager) GeneratePromptAwareShortText(ctx context.Context, instruction string, fallback string) string {
+	fallback = strings.TrimSpace(fallback)
+	if l == nil || l.clientState == nil || strings.TrimSpace(instruction) == "" {
+		return fallback
+	}
+
+	shortCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+
+	requestMessages := l.GetMessages(shortCtx, nil, 6, nil)
+	requestMessages = append(requestMessages, schema.UserMessage(instruction))
+
+	responseSentences, err := l.handleLLMWithContextAndTools(shortCtx, requestMessages, nil)
+	if err != nil || responseSentences == nil {
+		log.Warnf("GeneratePromptAwareShortText LLM 请求失败，回退默认文案: %v", err)
+		return fallback
+	}
+
+	var b strings.Builder
+	for resp := range responseSentences {
+		if resp.Text != "" {
+			b.WriteString(resp.Text)
+		}
+	}
+
+	result := strings.TrimSpace(b.String())
+	if result == "" {
+		return fallback
+	}
+	return result
+}
+
 // AddMessage 添加消息到聊天历史（统一入口，适用于所有消息类型）
 func (l *LLMManager) AddMessage(ctx context.Context, msg *schema.Message) error {
 	if msg == nil {
