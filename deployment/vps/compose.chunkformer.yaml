@@ -7,6 +7,9 @@ services:
     environment:
       MODEL_DIR: /models
       CHUNKFORMER_THREADS: "2"
+      CHUNKFORMER_WORKERS: "2"
+      CHUNKFORMER_QUEUE_CAPACITY: "12"
+      CHUNKFORMER_MAX_CONNECTIONS: "32"
       CHUNKFORMER_DECODER: "beam"
       CHUNKFORMER_BEAM_WIDTH: "16"
       CHUNKFORMER_HOTWORD_WEIGHT: "10.0"
@@ -19,7 +22,7 @@ services:
       - ${CHUNKFORMER_MODEL_DIR:?Set versioned model directory}:/models:ro
       - ${CHUNKFORMER_CONFIG_DIR:-./runtime/chunkformer-config}:/config:ro
     mem_limit: 3g
-    cpus: 3
+    cpus: 4
     read_only: true
     tmpfs:
       - /tmp:size=64m

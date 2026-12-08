@@ -183,6 +183,30 @@ class ChunkFormerBridgeTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_parallel_workers_run_concurrently(self):
+        import threading
+
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def recognize(pcm):
+            barrier.wait()
+            return "song song"
+
+        client = TestClient(TestServer(make_app(recognize, workers=2, capacity=4, keepwarm_interval_s=0)))
+        await client.start_server()
+        try:
+            async def call_once(name):
+                async with client.ws_connect("/") as ws:
+                    await ws.send_json({"is_speaking": True, "wav_name": name})
+                    await ws.send_bytes(b"\x01\x00" * 16)
+                    await ws.send_json({"is_speaking": False})
+                    return (await ws.receive_json())["text"]
+
+            results = await asyncio.gather(call_once("r1"), call_once("r2"))
+            self.assertEqual(results, ["song song", "song song"])
+        finally:
+            await client.close()
+
 
 if __name__ == "__main__":
     unittest.main()

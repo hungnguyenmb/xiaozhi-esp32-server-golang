@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopxl/beep"
@@ -19,10 +23,20 @@ import (
 	log "xiaozhi-esp32-server-golang/logger"
 )
 
-// 全局HTTP客户端，实现连接池
+const (
+	defaultMaxConcurrency = 24
+	defaultMaxRetries     = 2
+	defaultRetryBaseMs    = 300
+	maxRetryDelay         = 5 * time.Second
+)
+
+// 全局HTTP客户端，实现高并发连接池
 var (
 	httpClient     *http.Client
 	httpClientOnce sync.Once
+
+	hostLimitersMu sync.Mutex
+	hostLimiters   = make(map[string]chan struct{})
 )
 
 // 获取配置了连接池的HTTP客户端
@@ -34,21 +48,99 @@ func getHTTPClient() *http.Client {
 				Timeout:   30 * time.Second,
 				KeepAlive: 30 * time.Second,
 			}).DialContext,
-			MaxIdleConns:          100,
-			MaxIdleConnsPerHost:   10,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          200,
+			MaxIdleConnsPerHost:   64,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 		}
 		httpClient = &http.Client{
 			Transport: transport,
-			Timeout:   60 * time.Second, // OpenAI TTS 可能需要更长时间
+			Timeout:   60 * time.Second, // OpenAI / VieNeu TTS 可能需要更长时间
 		}
 	})
 	return httpClient
 }
 
-// OpenAITTSProvider OpenAI TTS提供者
+func getHostLimiter(rawURL string, limit int) chan struct{} {
+	if limit <= 0 {
+		return nil
+	}
+	host := rawURL
+	if parsed, err := url.Parse(rawURL); err == nil && parsed.Host != "" {
+		host = parsed.Host
+	}
+	key := fmt.Sprintf("%s#%d", host, limit)
+	hostLimitersMu.Lock()
+	defer hostLimitersMu.Unlock()
+	sem, ok := hostLimiters[key]
+	if !ok {
+		sem = make(chan struct{}, limit)
+		hostLimiters[key] = sem
+	}
+	return sem
+}
+
+type apiKeyPool struct {
+	keys     []string
+	cooldown []int64 // unix nano until which key is cooled down
+	counter  uint64
+}
+
+func newAPIKeyPool(keys []string) *apiKeyPool {
+	cleaned := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
+	for _, raw := range keys {
+		for _, part := range strings.Split(raw, ",") {
+			k := strings.TrimSpace(part)
+			if k == "" {
+				continue
+			}
+			if _, ok := seen[k]; ok {
+				continue
+			}
+			seen[k] = struct{}{}
+			cleaned = append(cleaned, k)
+		}
+	}
+	return &apiKeyPool{
+		keys:     cleaned,
+		cooldown: make([]int64, len(cleaned)),
+	}
+}
+
+func (kp *apiKeyPool) next() (string, int) {
+	if kp == nil || len(kp.keys) == 0 {
+		return "", -1
+	}
+	if len(kp.keys) == 1 {
+		return kp.keys[0], 0
+	}
+	n := uint64(len(kp.keys))
+	start := atomic.AddUint64(&kp.counter, 1) - 1
+	now := time.Now().UnixNano()
+	for i := uint64(0); i < n; i++ {
+		idx := int((start + i) % n)
+		if atomic.LoadInt64(&kp.cooldown[idx]) <= now {
+			return kp.keys[idx], idx
+		}
+	}
+	idx := int(start % n)
+	return kp.keys[idx], idx
+}
+
+func (kp *apiKeyPool) markRateLimited(idx int, d time.Duration) {
+	if kp == nil || idx < 0 || idx >= len(kp.cooldown) {
+		return
+	}
+	if d <= 0 {
+		d = 5 * time.Second
+	}
+	atomic.StoreInt64(&kp.cooldown[idx], time.Now().Add(d).UnixNano())
+}
+
+// OpenAITTSProvider OpenAI / VieNeu-compatible TTS提供者
 type OpenAITTSProvider struct {
 	APIKey         string
 	APIURL         string
@@ -58,6 +150,10 @@ type OpenAITTSProvider struct {
 	Speed          float64
 	Stream         bool
 	FrameDuration  int
+	MaxConcurrency int
+	MaxRetries     int
+	RetryBaseDelay time.Duration
+	keyPool        *apiKeyPool
 }
 
 // 请求结构体
@@ -70,6 +166,26 @@ type openAIRequest struct {
 	Stream         bool    `json:"stream,omitempty"`
 }
 
+func intConfigValue(config map[string]interface{}, key string, fallback int) int {
+	v, ok := config[key]
+	if !ok || v == nil {
+		return fallback
+	}
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case string:
+		if parsed, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 // NewOpenAITTSProvider 创建新的OpenAI TTS提供者
 func NewOpenAITTSProvider(config map[string]interface{}) *OpenAITTSProvider {
 	apiKey, _ := config["api_key"].(string)
@@ -80,6 +196,31 @@ func NewOpenAITTSProvider(config map[string]interface{}) *OpenAITTSProvider {
 	speed, _ := config["speed"].(float64)
 	stream, _ := config["stream"].(bool)
 	frameDuration, _ := config["frame_duration"].(float64)
+
+	rawKeys := []string{apiKey}
+	switch extra := config["api_keys"].(type) {
+	case []string:
+		rawKeys = append(rawKeys, extra...)
+	case []interface{}:
+		for _, item := range extra {
+			if s, ok := item.(string); ok {
+				rawKeys = append(rawKeys, s)
+			}
+		}
+	case string:
+		rawKeys = append(rawKeys, extra)
+	}
+	pool := newAPIKeyPool(rawKeys)
+
+	maxConcurrency := intConfigValue(config, "max_concurrency", defaultMaxConcurrency)
+	maxRetries := intConfigValue(config, "max_retries", defaultMaxRetries)
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	retryBaseMs := intConfigValue(config, "retry_base_delay_ms", defaultRetryBaseMs)
+	if retryBaseMs <= 0 {
+		retryBaseMs = defaultRetryBaseMs
+	}
 
 	// 设置默认值
 	if apiURL == "" {
@@ -110,7 +251,126 @@ func NewOpenAITTSProvider(config map[string]interface{}) *OpenAITTSProvider {
 		Stream:         stream,
 		Speed:          speed,
 		FrameDuration:  int(frameDuration),
+		MaxConcurrency: maxConcurrency,
+		MaxRetries:     maxRetries,
+		RetryBaseDelay: time.Duration(retryBaseMs) * time.Millisecond,
+		keyPool:        pool,
 	}
+}
+
+func isRetryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests ||
+		code == http.StatusBadGateway ||
+		code == http.StatusServiceUnavailable ||
+		code == http.StatusGatewayTimeout
+}
+
+func parseRetryDelay(resp *http.Response, attempt int, base time.Duration) time.Duration {
+	if resp != nil {
+		if raw := strings.TrimSpace(resp.Header.Get("Retry-After")); raw != "" {
+			if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+				d := time.Duration(secs) * time.Second
+				if d > maxRetryDelay {
+					return maxRetryDelay
+				}
+				return d
+			}
+		}
+	}
+	if base <= 0 {
+		base = time.Duration(defaultRetryBaseMs) * time.Millisecond
+	}
+	d := base << uint(attempt)
+	jitter := time.Duration(rand.Int63n(int64(base/2) + 1))
+	d += jitter
+	if d > maxRetryDelay {
+		return maxRetryDelay
+	}
+	return d
+}
+
+func (p *OpenAITTSProvider) doRequestWithRetry(ctx context.Context, jsonData []byte) (*http.Response, func(), error) {
+	client := getHTTPClient()
+	sem := getHostLimiter(p.APIURL, p.MaxConcurrency)
+	attempts := p.MaxRetries + 1
+	if attempts < 1 {
+		attempts = 1
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+
+		release := func() {}
+		if sem != nil {
+			select {
+			case sem <- struct{}{}:
+				var once sync.Once
+				release = func() { once.Do(func() { <-sem }) }
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, "POST", p.APIURL, bytes.NewReader(jsonData))
+		if err != nil {
+			release()
+			return nil, nil, fmt.Errorf("创建请求失败: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		key, keyIdx := p.keyPool.next()
+		if key != "" {
+			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", key))
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			release()
+			lastErr = fmt.Errorf("发送OpenAI请求失败: %v", err)
+			if ctx.Err() != nil || attempt+1 >= attempts {
+				return nil, nil, lastErr
+			}
+			delay := parseRetryDelay(nil, attempt, p.RetryBaseDelay)
+			log.Warnf("OpenAI TTS请求失败 (尝试 %d/%d), %v 后重试: %v", attempt+1, attempts, delay, err)
+			select {
+			case <-time.After(delay):
+				continue
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+
+		if resp.StatusCode == http.StatusOK {
+			return resp, release, nil
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		release()
+
+		delay := parseRetryDelay(resp, attempt, p.RetryBaseDelay)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			p.keyPool.markRateLimited(keyIdx, delay)
+		}
+		lastErr = fmt.Errorf("OpenAI API请求失败，状态码: %d, 响应: %s", resp.StatusCode, string(body))
+
+		if !isRetryableStatus(resp.StatusCode) || attempt+1 >= attempts {
+			return nil, nil, lastErr
+		}
+		// If we have another healthy key in the pool and hit 429, retry immediately with minimal delay.
+		if resp.StatusCode == http.StatusTooManyRequests && p.keyPool != nil && len(p.keyPool.keys) > 1 {
+			delay = 50 * time.Millisecond
+		}
+		log.Warnf("OpenAI TTS返回 %d (尝试 %d/%d), %v 后重试", resp.StatusCode, attempt+1, attempts, delay)
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+	return nil, nil, lastErr
 }
 
 // TextToSpeech 将文本转换为语音，返回音频帧数据和错误
@@ -149,44 +409,19 @@ func (p *OpenAITTSProvider) TextToSpeechStream(ctx context.Context, text string,
 		return nil, fmt.Errorf("序列化请求失败: %v", err)
 	}
 
-	//log.Debugf("OpenAI TTS请求: %s", string(jsonData))
-
-	// 创建HTTP请求
-	req, err := http.NewRequestWithContext(ctx, "POST", p.APIURL, bytes.NewBuffer(jsonData))
-	if err != nil {
-		return nil, fmt.Errorf("创建请求失败: %v", err)
-	}
-
-	// 设置请求头
-	req.Header.Set("Content-Type", "application/json")
-	if p.APIKey != "" {
-		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", p.APIKey))
-	}
-
-	// 使用连接池创建客户端
-	client := getHTTPClient()
-
 	// 创建输出通道
 	outputChan = make(chan []byte, 100)
 
 	// 启动goroutine处理流式响应
 	go func() {
-		// 发送请求
-		resp, err := client.Do(req)
+		resp, release, err := p.doRequestWithRetry(ctx, jsonData)
 		if err != nil {
-			log.Errorf("发送OpenAI请求失败: %v", err)
+			log.Errorf("%v", err)
 			close(outputChan)
 			return
 		}
+		defer release()
 		defer resp.Body.Close()
-
-		// 检查响应状态码
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			log.Errorf("OpenAI API请求失败，状态码: %d, 响应: %s", resp.StatusCode, string(body))
-			close(outputChan)
-			return
-		}
 
 		// 检查响应内容长度
 		contentLength := resp.ContentLength

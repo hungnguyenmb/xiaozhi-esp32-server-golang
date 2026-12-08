@@ -30,18 +30,23 @@ class Job:
 
 
 class InferenceQueue:
-    """Một native inference tại một thời điểm; timeout không giải phóng worker sớm."""
+    """Hỗ trợ 1 hoặc nhiều native inference workers song song; timeout không giải phóng worker sớm."""
 
-    def __init__(self, recognize, capacity=4, timeout=30):
+    def __init__(self, recognize, capacity=12, timeout=30, workers=1):
         self.recognize = recognize
         self.queue = asyncio.Queue(maxsize=capacity)
         self.timeout = timeout
-        self.executor = ThreadPoolExecutor(max_workers=1)
-        self.task = None
-        self.running = False
+        self.workers = max(1, int(workers))
+        self.executor = ThreadPoolExecutor(max_workers=self.workers)
+        self.tasks = []
+        self.running_count = 0
+
+    @property
+    def running(self):
+        return self.running_count > 0
 
     def start(self):
-        self.task = asyncio.create_task(self.work())
+        self.tasks = [asyncio.create_task(self.work()) for _ in range(self.workers)]
 
     def submit(self, pcm):
         loop = asyncio.get_running_loop()
@@ -63,7 +68,7 @@ class InferenceQueue:
                 if started >= job.deadline:
                     job.future.set_exception(TimeoutError())
                     continue
-                self.running = True
+                self.running_count += 1
                 try:
                     text = await asyncio.get_running_loop().run_in_executor(
                         self.executor, self.recognize, job.pcm
@@ -82,7 +87,7 @@ class InferenceQueue:
                     if not job.future.done():
                         job.future.set_exception(RuntimeError("ASR inference failed"))
                 finally:
-                    self.running = False
+                    self.running_count -= 1
             finally:
                 self.queue.task_done()
 
@@ -92,8 +97,9 @@ class InferenceQueue:
             job.future.cancel()
             self.queue.task_done()
         await self.queue.join()
-        self.task.cancel()
-        await asyncio.gather(self.task, return_exceptions=True)
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
         self.executor.shutdown(wait=True)
 
 
@@ -305,11 +311,17 @@ def load_recognizer(model_dir, threads):
     return recognize, runtime_info
 
 
-def make_app(recognize=None, *, capacity=4, timeout=30, max_connections=16,
-             max_audio_bytes=MAX_AUDIO_BYTES, keepwarm_interval_s=None):
+def make_app(recognize=None, *, capacity=None, timeout=30, max_connections=None,
+             max_audio_bytes=MAX_AUDIO_BYTES, keepwarm_interval_s=None, workers=None):
     connections = set()
     connection_lock = asyncio.Lock()
     state = {"ready": False, "model": None}
+    if capacity is None:
+        capacity = int(os.environ.get("CHUNKFORMER_QUEUE_CAPACITY", "12"))
+    if max_connections is None:
+        max_connections = int(os.environ.get("CHUNKFORMER_MAX_CONNECTIONS", "32"))
+    if workers is None:
+        workers = int(os.environ.get("CHUNKFORMER_WORKERS", "1"))
     if keepwarm_interval_s is None:
         keepwarm_interval_s = int(os.environ.get("CHUNKFORMER_KEEPWARM_INTERVAL_S", "600"))
     app = web.Application()
@@ -343,12 +355,19 @@ def make_app(recognize=None, *, capacity=4, timeout=30, max_connections=16,
                 "beam_width": info["beam_width"],
                 "hotwords_count": info["hotwords_count"],
                 "lm_loaded": info["lm_loaded"],
+                "workers": workers,
+                "queue_capacity": capacity,
                 "keepwarm_interval_s": keepwarm_interval_s,
             }
-            worker = InferenceQueue(loaded, capacity=capacity, timeout=timeout)
+            worker = InferenceQueue(loaded, capacity=capacity, timeout=timeout, workers=workers)
         else:
-            state["model"] = {"source": "injected", "keepwarm_interval_s": keepwarm_interval_s}
-            worker = InferenceQueue(recognize, capacity=capacity, timeout=timeout)
+            state["model"] = {
+                "source": "injected",
+                "workers": workers,
+                "queue_capacity": capacity,
+                "keepwarm_interval_s": keepwarm_interval_s,
+            }
+            worker = InferenceQueue(recognize, capacity=capacity, timeout=timeout, workers=workers)
         worker.start()
         application["queue"] = worker
         if keepwarm_interval_s > 0:
