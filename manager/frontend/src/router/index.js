@@ -158,6 +158,12 @@ const routes = [
             meta: { title: 'Cài đặt hội thoại' }
           },
           {
+            path: 'wake-words',
+            name: 'WakeWords',
+            component: () => import('../views/admin/WakeWords.vue'),
+            meta: { title: 'Từ khóa đánh thức' }
+          },
+          {
             path: 'vision-config',
             name: 'VisionConfig',
             component: () => import('../views/admin/VisionConfig.vue'),

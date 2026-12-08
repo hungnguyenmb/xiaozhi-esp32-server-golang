@@ -76,7 +76,8 @@ const serviceItems = [
   { title: 'Cấu hình  MCP', path: '/admin/mcp-config' },
   { title: 'Kho dịch vụ MCP', path: '/admin/mcp-market' },
   { title: 'Cấu hình nhận diện người nói', path: '/admin/speaker-config' },
-  { title: 'Cài đặt hội thoại', path: '/admin/chat-settings' }
+  { title: 'Cài đặt hội thoại', path: '/admin/chat-settings' },
+  { title: 'Từ khóa đánh thức', path: '/admin/wake-words' }
 ]
 
 const aiItems = [

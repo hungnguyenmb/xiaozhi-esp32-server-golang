@@ -75,6 +75,7 @@
               </el-sub-menu>
               <el-menu-item index="/admin/speaker-config">Cấu hình nhận diện người nói</el-menu-item>
               <el-menu-item index="/admin/chat-settings">Cài đặt hội thoại</el-menu-item>
+              <el-menu-item index="/admin/wake-words">Từ khóa đánh thức</el-menu-item>
             </el-sub-menu>
 
             <el-sub-menu v-if="authStore.isAdmin" index="/admin/ai-config">

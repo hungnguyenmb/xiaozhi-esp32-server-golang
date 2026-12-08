@@ -340,3 +340,26 @@ func (m *ChatMessage) AfterFind(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// WakeWord stores custom microWakeWord Vietnamese wake words and their trained .tflite models.
+type WakeWord struct {
+	ID                uint      `json:"id" gorm:"primaryKey"`
+	Phrase            string    `json:"phrase" gorm:"size:128;not null"`
+	Slug              string    `json:"slug" gorm:"size:128;uniqueIndex;not null"`
+	Language          string    `json:"language" gorm:"size:16;default:vi"`
+	HardNegatives     string    `json:"hard_negatives" gorm:"type:text"`
+	ProbabilityCutoff float64   `json:"probability_cutoff" gorm:"default:0.88"`
+	SlidingWindowSize int       `json:"sliding_window_size" gorm:"default:5"`
+	Status            string    `json:"status" gorm:"size:32;default:draft"` // draft | ready
+	Enabled           bool      `json:"enabled" gorm:"default:true"`
+	ModelFileName     string    `json:"model_file_name" gorm:"size:255"`
+	ModelFileSize     int64     `json:"model_file_size" gorm:"default:0"`
+	ManifestJSON      string    `json:"manifest_json" gorm:"type:text"`
+	Notes             string    `json:"notes" gorm:"type:text"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+func (WakeWord) TableName() string {
+	return "wake_words"
+}
