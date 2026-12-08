@@ -10,7 +10,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 REQUIRED_FILES = {
-    "encoder_full.int8.onnx",
+    "encoder_chunk.int8.onnx",
     "ctc.int8.onnx",
     "onnx_config.json",
     "vocab.txt",
@@ -106,12 +106,19 @@ def convert(output):
                 "/opt/chunkformer/tools/export_onnx.py",
                 "--checkpoint",
                 source,
+                "--streaming",
+                "--chunk-size",
+                "64",
+                "--left-context",
+                "128",
+                "--right-context",
+                "16",
                 "--out-dir",
                 str(fp32_dir),
             ],
             check=True,
         )
-        for name in ("encoder_full", "ctc"):
+        for name in ("encoder_chunk", "ctc"):
             src_onnx = fp32_dir / f"{name}.onnx"
             dst_onnx = output / f"{name}.int8.onnx"
             quantize_dynamic(

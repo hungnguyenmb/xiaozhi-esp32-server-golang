@@ -1,7 +1,7 @@
 # Kế hoạch và bàn giao thử nghiệm ChunkFormer ASR — 2026-12-08
 
 ## Mục tiêu và phạm vi
-- Thử nghiệm `khanhld/chunkformer-ctc-large-vie` (revision `311fc03558a895dc2b32957f2fb4236c7fb1455b`), export ONNX bằng `khanld/chunkformer` (revision `24b12583947d2338bb39f005637ee43a64c364e7`) và lượng tử hóa động `MatMul` sang `QUInt8` (`encoder_full.int8.onnx`, `ctc.int8.onnx`).
+- Thử nghiệm `khanhld/chunkformer-ctc-large-vie` (revision `311fc03558a895dc2b32957f2fb4236c7fb1455b`), export ONNX cache-aware chunk encoder (`chunk=64, left=128, right=16`) bằng `khanld/chunkformer` (revision `24b12583947d2338bb39f005637ee43a64c364e7`) và lượng tử hóa động `MatMul` sang `QUInt8` (`encoder_chunk.int8.onnx`, `ctc.int8.onnx`).
 - Runtime chạy bằng `onnxruntime==1.22.1` + `kaldi-native-fbank==1.22.3` (không nạp PyTorch trong container runtime), phục vụ giao thức FunASR offline WebSocket trên mạng nội bộ Docker (`asr-chunkformer:10096`), không mở cổng host.
 - Giữ nguyên `asr` (Gipformer mặc định), `backend` Go, `tts` VieNeu, `gateway`, firmware và `compose.yaml` gốc.
 

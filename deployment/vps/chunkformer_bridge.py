@@ -153,8 +153,15 @@ def load_recognizer(model_dir, threads):
     meta = json.loads((model_dir / "onnx_config.json").read_text(encoding="utf-8"))
     vocab = load_vocab(model_dir / "vocab.txt")
     blank_id = int(meta.get("blank_id", 0))
-    subsampling = int(meta.get("subsampling_rate", 8))
-    min_frames = max(16, subsampling * 2)
+    stream = meta["stream"]
+    chunk_size = int(stream["chunk_size"])
+    left_context = int(stream["left_context_size"])
+    win_size = int(stream["size"])
+    stride = int(stream["stride"])
+    num_blocks = int(meta["num_blocks"])
+    heads = int(meta["attention_heads"])
+    d_out = int(meta["encoder_output_size"])
+    conv_lorder = int(meta["cnn_lorder"])
     feat = meta.get("feature", {})
     sample_rate = int(feat.get("sample_rate", SAMPLE_RATE))
     num_mel_bins = int(feat.get("num_mel_bins", meta.get("feat_dim", 80)))
@@ -167,7 +174,7 @@ def load_recognizer(model_dir, threads):
     sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
     encoder = ort.InferenceSession(
-        str(model_dir / "encoder_full.int8.onnx"),
+        str(model_dir / "encoder_chunk.int8.onnx"),
         sess_options=sess_opts,
         providers=["CPUExecutionProvider"],
     )
@@ -192,19 +199,38 @@ def load_recognizer(model_dir, threads):
         )
         if feats.shape[0] == 0:
             return ""
-        if feats.shape[0] < min_frames:
-            feats = np.pad(feats, ((0, min_frames - feats.shape[0]), (0, 0)))
-        feats_batch = feats[None, :, :]
-        feat_lens = np.array([feats.shape[0]], dtype=np.int64)
-        enc_out, enc_lens = encoder.run(
-            ["enc_out", "enc_lens"],
-            {"feats": feats_batch, "feat_lens": feat_lens},
-        )
-        enc_len = int(enc_lens[0])
-        if enc_len <= 0:
-            return ""
-        (log_probs,) = ctc.run(["log_probs"], {"enc_out": enc_out})
-        hyp = np.asarray(log_probs)[0, :enc_len].argmax(axis=-1).tolist()
+        x = feats[None, :, :].astype(np.float32, copy=False)
+        t = x.shape[1]
+        if t >= win_size:
+            pad = (stride - ((t - win_size) % stride)) % stride
+        else:
+            pad = win_size - t
+        if pad > 0:
+            x = np.pad(x, ((0, 0), (0, pad), (0, 0)))
+
+        att_cache = np.zeros((num_blocks, 1, heads, left_context, d_out // heads * 2), dtype=np.float32)
+        cnn_cache = np.zeros((num_blocks, 1, d_out, conv_lorder), dtype=np.float32)
+        outs = []
+        offset = 0
+        total = x.shape[1]
+        for i in range(0, total - win_size + stride, stride):
+            chunk = x[:, i : i + win_size, :]
+            enc_out, att_cache, cnn_cache = encoder.run(
+                ["enc_out", "r_att_cache", "r_cnn_cache"],
+                {
+                    "chunk": chunk,
+                    "att_cache": att_cache,
+                    "cnn_cache": cnn_cache,
+                    "offset": np.array(offset, dtype=np.int64),
+                },
+            )
+            if i + win_size < total:
+                enc_out = enc_out[:, :chunk_size, :]
+            outs.append(enc_out)
+            offset += chunk_size
+        full_enc = np.concatenate(outs, axis=1)
+        (log_probs,) = ctc.run(["log_probs"], {"enc_out": full_enc})
+        hyp = np.asarray(log_probs)[0].argmax(axis=-1).tolist()
         tokens = ctc_collapse(hyp, blank_id=blank_id)
         return "".join(vocab.get(t, "") for t in tokens).replace("\u2581", " ").strip()
 

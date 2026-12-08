@@ -33,7 +33,7 @@ class ChunkFormerUnitTests(unittest.TestCase):
         spec = json.loads(Path(__file__).with_name("chunkformer-manifest.json").read_text())
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("encoder_full.int8.onnx", "ctc.int8.onnx", "onnx_config.json", "vocab.txt"):
+            for name in ("encoder_chunk.int8.onnx", "ctc.int8.onnx", "onnx_config.json", "vocab.txt"):
                 (root / name).write_text("dummy-" + name, encoding="utf-8")
             manifest = {**spec, "sha256": checksums(root)}
             (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
