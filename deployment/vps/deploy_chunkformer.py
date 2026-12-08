@@ -59,9 +59,9 @@ def verify_public(release):
     )
 
 
-def install(payload, manager):
-    if default(manager.rows())["config_id"] == CONFIG_ID:
-        raise ValueError("ChunkFormer active; rollback before replacing the trial service")
+def install(payload, manager, *, allow_active=False):
+    if not allow_active and default(manager.rows())["config_id"] == CONFIG_ID:
+        raise ValueError("ChunkFormer active; use action=upgrade to replace in-place with rollback")
     metadata = json.loads((payload / "release.json").read_text())
     release_id = metadata["release_id"]
     if not re.fullmatch(r"[a-f0-9]{40}-[0-9]+-[0-9]+", release_id):
@@ -98,8 +98,21 @@ def install(payload, manager):
     ).stdout.strip()
     if actual != image_id:
         raise ValueError("Loaded image digest mismatch")
+    config_dir = ROOT / "runtime/chunkformer-config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    config_dir.chmod(0o755)
+    hotwords_file = config_dir / "hotwords.txt"
+    if not hotwords_file.exists():
+        hotwords_file.write_text(
+            "# Thêm mỗi cụm từ khóa / tên riêng một dòng để ưu tiên nhận dạng\n"
+            "Tam Quốc\n"
+            "Gia Cát Lượng\n"
+            "Tiểu Trí\n",
+            encoding="utf-8",
+        )
+        hotwords_file.chmod(0o644)
     (release / "release.env").write_text(
-        f"CHUNKFORMER_IMAGE={image_id}\nCHUNKFORMER_MODEL_DIR={model}\n"
+        f"CHUNKFORMER_IMAGE={image_id}\nCHUNKFORMER_MODEL_DIR={model}\nCHUNKFORMER_CONFIG_DIR={config_dir}\n"
     )
     current_file = ROOT / "runtime/chunkformer-current.json"
     previous = json.loads(current_file.read_text()) if current_file.exists() else None
@@ -128,10 +141,11 @@ def benchmark(release, manager):
     if (sum(bool(s["reference"].strip()) for s in samples) < 30
             or sum(not s["reference"].strip() for s in samples) < 20):
         raise ValueError("Benchmark needs >=30 speech and >=20 silence/noise references")
+    targets = [("chunkformer", "ws://asr-chunkformer:10096/")]
     previous = default(manager.rows())
-    if previous["config_id"] == CONFIG_ID or previous["provider"] != "funasr":
-        raise ValueError("Benchmark needs the original FunASR default for A/B")
-    settings = json.loads(previous["json_data"])
+    if previous["config_id"] != CONFIG_ID and previous["provider"] == "funasr":
+        settings = json.loads(previous["json_data"])
+        targets.insert(0, ("gipformer", "ws://{}:{}/".format(settings["host"], settings["port"])))
     smoke(release)
     container = compose(release, "ps", "-q", "asr-chunkformer", capture_output=True).stdout.strip()
     info = json.loads(run("docker", "inspect", container, capture_output=True).stdout)[0]
@@ -140,10 +154,7 @@ def benchmark(release, manager):
     reports = ROOT / "runtime/asr-benchmark/reports" / str(time.time_ns())
     reports.mkdir(parents=True)
     failed = False
-    for name, endpoint in (
-        ("gipformer", "ws://{}:{}/".format(settings["host"], settings["port"])),
-        ("chunkformer", "ws://asr-chunkformer:10096/"),
-    ):
+    for name, endpoint in targets:
         for concurrency in (1, 2, 4):
             result = run(
                 "docker", "run", "--rm", "--network", network, "--read-only", "--user", "0:0",
@@ -172,15 +183,15 @@ def benchmark(release, manager):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["trial", "benchmark", "activate", "rollback"])
+    parser.add_argument("action", choices=["trial", "upgrade", "benchmark", "activate", "rollback"])
     parser.add_argument("--payload", type=Path)
     parser.add_argument("--benchmark-run", default="")
     args = parser.parse_args()
     os.umask(0o077)
     manager = Manager(json.loads(Path("/root/.config/xiaozhi-go/admin.json").read_text()))
     snapshot = ROOT / "runtime/chunkformer-asr-state.json"
-    if args.action == "trial":
-        install(args.payload, manager)
+    if args.action in ("trial", "upgrade"):
+        install(args.payload, manager, allow_active=(args.action == "upgrade"))
         return
     if args.action == "benchmark":
         release = Path(json.loads((ROOT / "runtime/chunkformer-current.json").read_text())["release"])

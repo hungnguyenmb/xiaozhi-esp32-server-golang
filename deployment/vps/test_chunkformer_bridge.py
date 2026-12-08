@@ -10,7 +10,13 @@ from unittest.mock import patch
 from aiohttp import WSMsgType, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
-from chunkformer_bridge import ctc_collapse, load_vocab, make_app
+from chunkformer_bridge import (
+    build_pyctcdecode_labels,
+    ctc_collapse,
+    load_hotwords,
+    load_vocab,
+    make_app,
+)
 from configure_chunkformer import CONFIG_ID, SETTINGS, configure
 from prepare_chunkformer import checksums, verify_model
 
@@ -19,6 +25,18 @@ class ChunkFormerUnitTests(unittest.TestCase):
     def test_ctc_collapse_merges_repeats_and_drops_blank(self):
         self.assertEqual(ctc_collapse([0, 1, 1, 0, 2, 2, 2, 1, 0], blank_id=0), [1, 2, 1])
         self.assertEqual(ctc_collapse([0, 0, 0], blank_id=0), [])
+
+    def test_build_pyctcdecode_labels_and_hotwords(self):
+        vocab = {0: "<blank>", 1: "<unk>", 2: "\u2581tam", 3: "\u2581quốc", 4: "<sos/eos>"}
+        self.assertEqual(
+            build_pyctcdecode_labels(vocab, blank_id=0),
+            ["", "\u2047", "\u2581tam", "\u2581quốc", "\u2048"],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            hw = Path(tmp) / "hotwords.txt"
+            hw.write_text("# comment\n\nTam Quốc\n  Gia Cát Lượng  \n", encoding="utf-8")
+            self.assertEqual(load_hotwords(hw), ["Tam Quốc", "Gia Cát Lượng"])
+            self.assertEqual(load_hotwords(Path(tmp) / "missing.txt"), [])
 
     def test_load_vocab_and_sentencepiece_join(self):
         with tempfile.TemporaryDirectory() as tmp:
