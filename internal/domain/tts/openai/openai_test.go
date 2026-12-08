@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,5 +257,123 @@ func TestOpenAITTSProviderSupportsOpusResponse(t *testing.T) {
 	case err := <-requestErrCh:
 		t.Fatalf("mock server 校验失败: %v", err)
 	default:
+	}
+}
+
+func TestOpenAITTSProviderRetriesOn429AndRotatesKeys(t *testing.T) {
+	sampleRate := 16000
+	pcm := make([]int16, sampleRate/4)
+	for i := range pcm {
+		if i%32 < 16 {
+			pcm[i] = 1800
+		} else {
+			pcm[i] = -1800
+		}
+	}
+	opusBytes, err := util.PCM16ToOggOpus(pcm, sampleRate, 1, 20)
+	if err != nil {
+		t.Fatalf("生成测试 Ogg Opus 失败: %v", err)
+	}
+
+	var calls int
+	var seenAuth []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		calls++
+		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
+		if calls == 1 {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/ogg")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(opusBytes)
+	}))
+	defer server.Close()
+
+	provider := NewOpenAITTSProvider(map[string]interface{}{
+		"api_url":             server.URL,
+		"api_key":             "vn_key_1,vn_key_2",
+		"model":               "vieneu-v4",
+		"voice":               "nho-ngot-ngao",
+		"response_format":     "opus",
+		"max_retries":         2,
+		"retry_base_delay_ms": 20,
+		"max_concurrency":     4,
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	frames, err := provider.TextToSpeech(ctx, "Xin chào từ VieNeu Cloud API", sampleRate, 1, 60)
+	if err != nil {
+		t.Fatalf("期望 429 重试后成功，实际失败: %v", err)
+	}
+	if len(frames) == 0 {
+		t.Fatal("期望返回音频帧")
+	}
+	if calls != 2 {
+		t.Fatalf("期望调用 2 次，实际 %d 次", calls)
+	}
+	if len(seenAuth) != 2 || seenAuth[0] == seenAuth[1] {
+		t.Fatalf("期望轮换 API Key，实际授权头: %v", seenAuth)
+	}
+}
+
+func TestOpenAITTSProviderRespectsConcurrencyLimit(t *testing.T) {
+	sampleRate := 16000
+	pcm := make([]int16, sampleRate/5)
+	opusBytes, err := util.PCM16ToOggOpus(pcm, sampleRate, 1, 20)
+	if err != nil {
+		t.Fatalf("生成测试 Ogg Opus 失败: %v", err)
+	}
+
+	var inFlight int32
+	var maxSeen int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		cur := atomic.AddInt32(&inFlight, 1)
+		for {
+			prev := atomic.LoadInt32(&maxSeen)
+			if cur <= prev || atomic.CompareAndSwapInt32(&maxSeen, prev, cur) {
+				break
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+		atomic.AddInt32(&inFlight, -1)
+		w.Header().Set("Content-Type", "audio/ogg")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(opusBytes)
+	}))
+	defer server.Close()
+
+	provider := NewOpenAITTSProvider(map[string]interface{}{
+		"api_url":         server.URL,
+		"api_key":         "vn_test_key",
+		"response_format": "opus",
+		"max_concurrency": 2,
+	})
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 6)
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := provider.TextToSpeech(ctx, "test", sampleRate, 1, 60); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("并发请求失败: %v", err)
+	}
+	if got := atomic.LoadInt32(&maxSeen); got > 2 {
+		t.Fatalf("并发上限为 2，但观测到 %d 个并发请求", got)
 	}
 }

@@ -14,7 +14,7 @@ SETTINGS = {
     "sample_rate": 16000,
     "chunk_size": [5, 10, 5],
     "chunk_interval": 10,
-    "max_connections": 4,
+    "max_connections": 16,
     "timeout": 30,
     "auto_end": False,
 }
