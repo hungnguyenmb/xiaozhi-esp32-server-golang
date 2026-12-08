@@ -2,6 +2,11 @@ export function supportsAliyunPreview(provider) {
   return String(provider || '').trim() === 'aliyun_qwen'
 }
 
+export function supportsVoicePreview(provider) {
+  const p = String(provider || '').trim()
+  return p === 'aliyun_qwen' || p === 'openai'
+}
+
 export function previewPlaybackIdentity(value = {}) {
   return [value.provider, value.configId, value.model, value.voice, value.instruction, value.languageType, value.apiKey, value.apiUrl, value.region, value.text].map((item) => String(item || '')).join('\u0000')
 }

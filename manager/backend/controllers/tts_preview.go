@@ -111,7 +111,11 @@ func (tpc *TTSPreviewController) PreviewTTS(c *gin.Context, isUserScope bool) {
 
 	var audioBytes []byte
 	var contentType string
-	audioBytes, contentType, err = tpc.previewAliyunTTS(ctx, resolved.APIKey, resolved.APIURL, resolved)
+	if resolved.Provider == "openai" {
+		audioBytes, contentType, err = tpc.previewOpenAITTS(ctx, resolved)
+	} else {
+		audioBytes, contentType, err = tpc.previewAliyunTTS(ctx, resolved.APIKey, resolved.APIURL, resolved)
+	}
 
 	if err != nil {
 		status := http.StatusBadGateway
@@ -122,26 +126,31 @@ func (tpc *TTSPreviewController) PreviewTTS(c *gin.Context, isUserScope bool) {
 		return
 	}
 
-	c.Header("Content-Disposition", "inline; filename=\"tts_preview.wav\"")
+	if strings.Contains(contentType, "mpeg") {
+		c.Header("Content-Disposition", "inline; filename=\"tts_preview.mp3\"")
+	} else {
+		c.Header("Content-Disposition", "inline; filename=\"tts_preview.wav\"")
+	}
 	c.Data(http.StatusOK, contentType, audioBytes)
 }
 
 func (tpc *TTSPreviewController) resolvePreviewRequest(req TTSPreviewRequest, isUserScope bool) (TTSPreviewRequest, error) {
-	if strings.TrimSpace(req.Provider) != "aliyun_qwen" {
-		return TTSPreviewRequest{}, &previewRequestError{Status: http.StatusBadRequest, Message: "试听仅支持阿里云百炼 TTS"}
+	provider := strings.TrimSpace(req.Provider)
+	if provider != "aliyun_qwen" && provider != "openai" {
+		return TTSPreviewRequest{}, &previewRequestError{Status: http.StatusBadRequest, Message: "试听仅支持阿里云百炼 TTS 或 OpenAI/VieNeu TTS"}
 	}
 	requestedVoice := strings.TrimSpace(req.Voice)
 	requestedInstruction := strings.TrimSpace(req.Instruction)
 	requestedText := strings.TrimSpace(req.Text)
-	resolved := TTSPreviewRequest{Provider: "aliyun_qwen", ConfigID: strings.TrimSpace(req.ConfigID), Voice: requestedVoice, Instruction: requestedInstruction, Text: requestedText}
+	resolved := TTSPreviewRequest{Provider: provider, ConfigID: strings.TrimSpace(req.ConfigID), Voice: requestedVoice, Instruction: requestedInstruction, Text: requestedText}
 
 	if isUserScope {
 		if tpc.DB == nil || resolved.ConfigID == "" {
 			return TTSPreviewRequest{}, &previewRequestError{Status: http.StatusBadRequest, Message: "config_id 必填"}
 		}
 		var cfg models.Config
-		if err := tpc.DB.Where("type = ? AND config_id = ? AND provider = ? AND enabled = ?", "tts", resolved.ConfigID, "aliyun_qwen", true).First(&cfg).Error; err != nil {
-			return TTSPreviewRequest{}, &previewRequestError{Status: http.StatusNotFound, Message: "未找到可用的阿里云 TTS 配置"}
+		if err := tpc.DB.Where("type = ? AND config_id = ? AND provider = ? AND enabled = ?", "tts", resolved.ConfigID, provider, true).First(&cfg).Error; err != nil {
+			return TTSPreviewRequest{}, &previewRequestError{Status: http.StatusNotFound, Message: "未找到可用的 TTS 配置"}
 		}
 		applyStoredPreviewConfig(&resolved, cfg.JsonData)
 		if requestedVoice != "" {
@@ -156,11 +165,15 @@ func (tpc *TTSPreviewController) resolvePreviewRequest(req TTSPreviewRequest, is
 	} else {
 		if tpc.DB != nil && resolved.ConfigID != "" {
 			var cfg models.Config
-			if err := tpc.DB.Where("type = ? AND config_id = ? AND provider = ?", "tts", resolved.ConfigID, "aliyun_qwen").First(&cfg).Error; err == nil {
+			if err := tpc.DB.Where("type = ? AND config_id = ? AND provider = ?", "tts", resolved.ConfigID, provider).First(&cfg).Error; err == nil {
 				applyStoredPreviewConfig(&resolved, cfg.JsonData)
 			}
 		}
 		applyAdminPreviewOverrides(&resolved, req)
+	}
+
+	if provider == "openai" {
+		return resolved, nil
 	}
 
 	if resolved.Model == "" {

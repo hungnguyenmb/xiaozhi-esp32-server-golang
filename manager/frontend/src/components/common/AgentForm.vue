@@ -124,11 +124,21 @@
     </div>
 
     <el-form-item v-if="form.tts_config_id" label="Giọng đọc TTS" prop="voice">
-      <div style="display: flex; gap: 8px; width: 100%;">
+      <VoicePicker
+        v-if="useRichVoicePicker"
+        v-model="form.voice"
+        :voices="voiceOptions"
+        :loading="loading.voices"
+        :provider="selectedTtsConfig?.provider || 'openai'"
+        :config-id="form.tts_config_id"
+        :instruction="form.voice_prompt"
+        :is-admin="isAdmin"
+      />
+      <div v-else style="display: flex; gap: 8px; width: 100%; flex-wrap: wrap;">
         <el-select
           v-model="form.voice"
           placeholder="Chọn hoặc nhập đúng mã giọng do dịch vụ TTS hỗ trợ"
-          style="flex: 1;"
+          style="flex: 1; min-width: 200px;"
           filterable
           allow-create
           default-first-option
@@ -150,7 +160,7 @@
           </el-option>
         </el-select>
         <VoicePreviewButton
-          v-if="supportsAliyunPreview(selectedTtsConfig?.provider)"
+          v-if="supportsVoicePreview(selectedTtsConfig?.provider)"
           :provider="selectedTtsConfig?.provider || 'aliyun_qwen'"
           :config-id="form.tts_config_id"
           :voice="form.voice"
@@ -270,7 +280,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import VoicePreviewButton from './VoicePreviewButton.vue'
-import { supportsAliyunPreview } from './voicePreview'
+import VoicePicker from './VoicePicker.vue'
+import { supportsVoicePreview } from './voicePreview'
 import {
   buildAgentPayload,
   useAgentFormOptions
@@ -359,6 +370,11 @@ const selectedOpenAIOMNIEngine = computed(() => {
   if (selectedTtsConfig.value?.provider !== 'openai') return false
   const engine = selectedTtsConfig.value?.engine || ''
   return engine.includes('omni')
+})
+
+const useRichVoicePicker = computed(() => {
+  if (selectedTtsConfig.value?.provider === 'openai') return true
+  return Array.isArray(voiceOptions.value) && voiceOptions.value.some((v) => v.gender || v.region || v.description)
 })
 
 const visibleVoiceOptions = computed(() => {
