@@ -105,6 +105,9 @@ jobs:
           fi
           docker run --rm --network container:chunkformer-ci -v "$PWD/dist_chunkformer:/checks:ro" --entrypoint python "xiaozhi-chunkformer:$RELEASE_ID" /checks/verify_phowhisper.py
           docker run --rm --network container:chunkformer-ci -v "$PWD/dist_chunkformer:/checks:ro" --entrypoint python "xiaozhi-chunkformer:$RELEASE_ID" /checks/verify_phowhisper.py --wav /checks/speech.wav --expect-speech
+      - name: Dump CI model server logs on failure
+        if: failure()
+        run: docker logs chunkformer-ci || true
       - name: Stop CI-only model server
         if: always()
         run: docker rm -f chunkformer-ci || true
