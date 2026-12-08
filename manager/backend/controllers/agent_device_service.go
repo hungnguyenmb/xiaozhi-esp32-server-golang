@@ -1017,9 +1017,16 @@ func getVoiceOptionsForUser(db *gorm.DB, c *gin.Context, targetUserID uint, prov
 			var cfg models.Config
 			if err := db.Where("type = ? AND config_id = ?", "tts", configID).First(&cfg).Error; err == nil && cfg.JsonData != "" {
 				var oc struct {
-					Voice string `json:"voice"`
+					Voice  string `json:"voice"`
+					APIURL string `json:"api_url"`
+					APIKey string `json:"api_key"`
 				}
 				if err := json.Unmarshal([]byte(cfg.JsonData), &oc); err == nil {
+					if isVieNeuAPIURL(oc.APIURL) {
+						if vnVoices, vnErr := fetchVieNeuVoicesCached(oc.APIURL, oc.APIKey); vnErr == nil && len(vnVoices) > 0 {
+							systemVoices = vnVoices
+						}
+					}
 					if customVoice := strings.TrimSpace(oc.Voice); customVoice != "" {
 						systemVoices = append(systemVoices, VoiceOption{Value: customVoice, Label: customVoice})
 					}
