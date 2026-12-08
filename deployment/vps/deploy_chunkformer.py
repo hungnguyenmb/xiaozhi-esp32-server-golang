@@ -108,7 +108,6 @@ def install(payload, manager, *, allow_active=False):
             "Tam Quốc\n"
             "Gia Cát Lượng\n"
             "Tiểu Trí\n"
-            "mười\n"
             "hai mươi\n"
             "ba mươi\n"
             "bốn mươi\n"
