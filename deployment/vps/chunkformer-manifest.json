@@ -1,0 +1,18 @@
+{
+  "source": "khanhld/chunkformer-ctc-large-vie",
+  "revision": "311fc03558a895dc2b32957f2fb4236c7fb1455b",
+  "exporter_repo": "khanld/chunkformer",
+  "exporter_revision": "24b12583947d2338bb39f005637ee43a64c364e7",
+  "quantization": "uint8_matmul",
+  "language": "vi",
+  "runtime": {
+    "onnxruntime": "1.22.1",
+    "kaldi-native-fbank": "1.22.3"
+  },
+  "conversion": {
+    "torch": "2.8.0",
+    "torchaudio": "2.8.0",
+    "transformers": "4.55.4",
+    "onnx": "1.18.0"
+  }
+}
