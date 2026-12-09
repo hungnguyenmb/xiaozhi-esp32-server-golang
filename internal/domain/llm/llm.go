@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"sort"
 
 	log "xiaozhi-esp32-server-golang/logger"
 
@@ -9,10 +10,21 @@ import (
 )
 
 // ConvertMCPToolsToEinoTools 将MCP工具转换为Eino ToolInfo格式
+// 按工具名称稳定排序，避免 map 遍历随机顺序破坏 OpenAI / DeepSeek Prompt Caching 前缀。
 func ConvertMCPToolsToEinoTools(ctx context.Context, mcpTools map[string]interface{}) ([]*schema.ToolInfo, error) {
-	var einoTools []*schema.ToolInfo
+	if len(mcpTools) == 0 {
+		return nil, nil
+	}
 
-	for toolName, mcpTool := range mcpTools {
+	toolNames := make([]string, 0, len(mcpTools))
+	for toolName := range mcpTools {
+		toolNames = append(toolNames, toolName)
+	}
+	sort.Strings(toolNames)
+
+	einoTools := make([]*schema.ToolInfo, 0, len(toolNames))
+	for _, toolName := range toolNames {
+		mcpTool := mcpTools[toolName]
 		// 尝试获取工具信息
 		if invokableTool, ok := mcpTool.(interface {
 			Info(context.Context) (*schema.ToolInfo, error)

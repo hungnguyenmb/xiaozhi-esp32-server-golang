@@ -25,7 +25,8 @@ import (
 )
 
 const (
-	MaxMessageCount = 10
+	MaxMessageCount       = 10
+	HistoryTruncationStep = 6
 
 	McpReadResourcePageSize       = 100 * 1024
 	McpReadResourceStreamDoneFlag = "[DONE]"
@@ -342,8 +343,11 @@ func (l *LLMManager) handleLLMWithContextAndTools(
 	// 获取 provider
 	llmProvider := llmWrapper.GetProvider()
 
+	// 为支持 Prompt Caching 的 API（如 OpenAI）注入稳定的 prompt_cache_key
+	reqCtx := llm_common.WithPromptCacheKey(ctx, buildPromptCacheKey(l.clientState))
+
 	// 调用 LLM provider
-	msgChan := llmProvider.ResponseWithContext(ctx, l.clientState.SessionID, dialogue, tools)
+	msgChan := llmProvider.ResponseWithContext(reqCtx, l.clientState.SessionID, dialogue, tools)
 
 	pipeline, err := l.openOutputPipeline(ctx)
 	if err != nil {
@@ -1182,14 +1186,42 @@ func (l *LLMManager) AddLlmMessage(ctx context.Context, msg *schema.Message) err
 	return l.AddMessage(ctx, msg)
 }
 
+func buildPromptCacheKey(cs *ClientState) string {
+	if cs == nil {
+		return ""
+	}
+	id := strings.TrimSpace(cs.GetDeviceIDOrAgentID())
+	if id == "" {
+		id = strings.TrimSpace(cs.DeviceID)
+	}
+	if id == "" {
+		return ""
+	}
+	return "xiaozhi:" + id
+}
+
+func attachDynamicTurnContext(msg *schema.Message, dynamicLines []string) *schema.Message {
+	if msg == nil {
+		return nil
+	}
+	cloned := cloneMessageForRequest(msg)
+	if len(dynamicLines) == 0 {
+		return cloned
+	}
+	prefix := "[当前回合上下文]\n" + strings.Join(dynamicLines, "\n") + "\n[/当前回合上下文]\n"
+	cloned.Content = prefix + cloned.Content
+	return cloned
+}
+
 func (l *LLMManager) GetMessages(ctx context.Context, userMessage *schema.Message, count int, speakerResult *speaker.IdentifyResult) []*schema.Message {
 	memoryMode := l.clientState.GetMemoryMode()
 	includeHistory := memoryMode != MemoryModeNone
 
 	// 从 dialogue 中获取上下文；none 模式下仅允许携带当前工具调用链的临时消息
+	// 使用分块截断（GetMessagesStable）保持历史消息前缀在多轮内稳定，提升 Prompt Cache 命中率
 	messageList := make([]*schema.Message, 0)
 	if includeHistory {
-		messageList = l.clientState.GetMessages(count)
+		messageList = l.clientState.GetMessagesStable(count, HistoryTruncationStep)
 		if userMessage != nil {
 			messageList = trimTrailingUserMessages(messageList)
 		}
@@ -1197,7 +1229,7 @@ func (l *LLMManager) GetMessages(ctx context.Context, userMessage *schema.Messag
 		messageList = AlignToolMessages(toolRoundMessages)
 	}
 
-	// 构建 system prompt
+	// 构建静态 system prompt（避免每回合变动的时间秒数、声纹或检索记忆破坏 OpenAI / DeepSeek Prompt Cache 前缀）
 	systemPrompt := l.clientState.SystemPrompt
 	globalSystemPrompt := strings.TrimSpace(viper.GetString("chat.global_system_prompt"))
 	if globalSystemPrompt != "" {
@@ -1208,43 +1240,46 @@ func (l *LLMManager) GetMessages(ctx context.Context, userMessage *schema.Messag
 		}
 	}
 
-	// 添加当前时间和日期信息
-	now := time.Now()
-	systemPrompt += fmt.Sprintf("\n当前时间和日期: %s %s", now.Format("2006年01月02日 15:04:05"), now.Format("Monday"))
+	systemPrompt += buildKnowledgeSearchRoutingPolicy(l.clientState.DeviceConfig.KnowledgeBases)
 
 	if memoryMode == MemoryModeLong && l.clientState.MemoryContext != "" {
 		systemPrompt += fmt.Sprintf("\n用户个性化信息: \n%s", l.clientState.MemoryContext)
 	}
 
+	// 仅在 system prompt 中放日期（按天稳定），具体时分及每回合动态信息放到末尾用户消息上下文中
+	now := time.Now()
+	systemPrompt += fmt.Sprintf("\n当前日期: %s %s", now.Format("2006年01月02日"), now.Format("Monday"))
+
 	log.Debugf("speakerResult: %+v, voiceIdentify: %+v", speakerResult, l.clientState.DeviceConfig.VoiceIdentify)
 
-	// 整合说话人识别结果到 systemPrompt
-	if speakerResult != nil && speakerResult.Identified {
-		// 根据 speakerResult 匹配 userConfig 中的 speakerGroup 信息
-		if l.clientState.DeviceConfig.VoiceIdentify != nil {
-			// 优先使用 SpeakerName 匹配（VoiceIdentify 的 key 是 speakerGroup.Name）
-			if speakerGroupInfo, found := l.clientState.DeviceConfig.VoiceIdentify[speakerResult.SpeakerName]; found {
-				// 如果找到匹配的 speakerGroup，将描述整合到 systemPrompt
-				if speakerGroupInfo.Prompt != "" {
-					systemPrompt += fmt.Sprintf("\n基于声纹识别到对话人信息: \n%s", speakerGroupInfo.Prompt)
+	// 收集每回合动态上下文（仅附加在本次发出的末尾 userMessage 副本上，不污染历史和 system prompt）
+	var dynamicContextLines []string
+	if userMessage != nil {
+		dynamicContextLines = append(dynamicContextLines, fmt.Sprintf("当前时间: %s", now.Format("15:04")))
+
+		// 整合说话人识别结果
+		if speakerResult != nil && speakerResult.Identified {
+			if l.clientState.DeviceConfig.VoiceIdentify != nil {
+				if speakerGroupInfo, found := l.clientState.DeviceConfig.VoiceIdentify[speakerResult.SpeakerName]; found {
+					if speakerGroupInfo.Prompt != "" {
+						dynamicContextLines = append(dynamicContextLines, fmt.Sprintf("基于声纹识别到对话人信息:\n%s", speakerGroupInfo.Prompt))
+					}
 				}
 			}
 		}
-	}
 
-	//search memory
-	if memoryMode == MemoryModeLong && l.clientState.MemoryProvider != nil && userMessage != nil {
-		memoryContext, err := l.clientState.MemoryProvider.Search(ctx, l.clientState.GetDeviceIDOrAgentID(), userMessage.Content, 10, 180)
-		if err != nil {
-			log.Errorf("搜索记忆失败: %v", err)
-		}
-		log.Debugf("搜索记忆成功, 输入内容: %s, 记忆内容: %s", userMessage.Content, memoryContext)
-		if memoryContext != "" {
-			systemPrompt += fmt.Sprintf("\n历史关联信息: \n%s", memoryContext)
+		// 搜索长期记忆关联信息
+		if memoryMode == MemoryModeLong && l.clientState.MemoryProvider != nil {
+			memoryContext, err := l.clientState.MemoryProvider.Search(ctx, l.clientState.GetDeviceIDOrAgentID(), userMessage.Content, 10, 180)
+			if err != nil {
+				log.Errorf("搜索记忆失败: %v", err)
+			}
+			log.Debugf("搜索记忆成功, 输入内容: %s, 记忆内容: %s", userMessage.Content, memoryContext)
+			if memoryContext != "" {
+				dynamicContextLines = append(dynamicContextLines, fmt.Sprintf("历史关联信息:\n%s", memoryContext))
+			}
 		}
 	}
-
-	systemPrompt += buildKnowledgeSearchRoutingPolicy(l.clientState.DeviceConfig.KnowledgeBases)
 
 	retMessage := make([]*schema.Message, 0)
 	retMessage = append(retMessage, &schema.Message{
@@ -1270,13 +1305,13 @@ func (l *LLMManager) GetMessages(ctx context.Context, userMessage *schema.Messag
 		if len(retMessage) > 0 {
 			lastMsg := retMessage[len(retMessage)-1]
 			if lastMsg.Role == schema.User && lastMsg.Content == userMessage.Content {
-				// 最后一条消息已经是相同的用户消息，跳过添加
+				// 最后一条消息已经是相同的用户消息，跳过重复添加但附加本回合动态上下文
 				shouldAdd = false
-				//log.Debugf("最后一条消息已经是相同的用户消息，跳过重复添加: %s", userMessage.Content)
+				retMessage[len(retMessage)-1] = attachDynamicTurnContext(lastMsg, dynamicContextLines)
 			}
 		}
 		if shouldAdd {
-			retMessage = append(retMessage, userMessage)
+			retMessage = append(retMessage, attachDynamicTurnContext(userMessage, dynamicContextLines))
 		}
 	}
 	return retMessage

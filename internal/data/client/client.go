@@ -234,6 +234,34 @@ func (c *ClientState) GetMessages(count int) []*schema.Message {
 	return AlignToolMessages(c.Dialogue.Messages[startIndex:])
 }
 
+// GetMessagesStable returns recent dialogue history using chunked truncation so the
+// prefix remains stable across chunkStep consecutive messages (maximizing OpenAI /
+// DeepSeek prompt cache hits) instead of shifting the window by 1 message every turn.
+func (c *ClientState) GetMessagesStable(targetCount, chunkStep int) []*schema.Message {
+	c.Dialogue.mu.RLock()
+	defer c.Dialogue.mu.RUnlock()
+
+	total := len(c.Dialogue.Messages)
+	if total == 0 {
+		return []*schema.Message{}
+	}
+	if targetCount <= 0 {
+		return []*schema.Message{}
+	}
+
+	startIndex := 0
+	if total > targetCount {
+		excess := total - targetCount
+		if chunkStep > 1 {
+			startIndex = (excess / chunkStep) * chunkStep
+		} else {
+			startIndex = excess
+		}
+	}
+
+	return AlignToolMessages(c.Dialogue.Messages[startIndex:])
+}
+
 /*
 func AlignMessage(messages []*schema.Message) []*schema.Message {
 	findMsgTypeUser := false
