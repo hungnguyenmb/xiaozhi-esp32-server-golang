@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"xiaozhi/manager/backend/models"
@@ -97,37 +98,90 @@ func (ac *AdminController) ensureDefaultWakeWords() {
 	}
 	defaults := []models.WakeWord{
 		{
-			Phrase:            "chào thằng em",
-			Slug:              "chao_thang_em",
+			Phrase:            "hi thằng em",
+			Slug:              "hi_thang_em",
 			Language:          "vi",
-			HardNegatives:     "chào em, chào anh, chào thằng bé, chào bạn em, báo thằng em, tạo thằng em, chào cậu em",
+			HardNegatives:     "",
 			ProbabilityCutoff: 0.86,
 			SlidingWindowSize: 5,
-			Status:            "draft",
+			Status:            "ready",
 			Enabled:           true,
-			Notes:             "Cụm 3 âm tiết, khuyến nghị dùng chính vì độ chính xác cao và ít tỉnh nhầm.",
+			IsActive:          true,
+			Notes:             "Từ khóa Cascade 2 tầng (ESP32 bắt tiền tố 'hi' -> VPS ChunkFormer xác thực 'hi thằng em').",
 		},
 		{
-			Phrase:            "thằng em",
-			Slug:              "thang_em",
+			Phrase:            "hello thằng em",
+			Slug:              "hello_thang_em",
 			Language:          "vi",
-			HardNegatives:     "thắng em, thằng anh, thẳng em, thằng bé, bằng em, năng em, thằng kia, chào em",
-			ProbabilityCutoff: 0.92,
-			SlidingWindowSize: 6,
-			Status:            "draft",
+			HardNegatives:     "",
+			ProbabilityCutoff: 0.86,
+			SlidingWindowSize: 5,
+			Status:            "ready",
 			Enabled:           true,
-			Notes:             "Cụm 2 âm tiết ngắn; giữ ngưỡng cutoff >= 0.90 để hạn chế tỉnh nhầm khi bật TV.",
+			Notes:             "Tiền tố 2 âm tiết 'hello', cực ít trùng âm tiếng Việt.",
+		},
+		{
+			Phrase:            "okay thằng em",
+			Slug:              "okay_thang_em",
+			Language:          "vi",
+			HardNegatives:     "",
+			ProbabilityCutoff: 0.86,
+			SlidingWindowSize: 5,
+			Status:            "ready",
+			Enabled:           true,
+			Notes:             "Tiền tố 2 âm tiết 'okay', cực ít trùng âm tiếng Việt.",
 		},
 	}
 	for i := range defaults {
 		defaults[i].ManifestJSON = buildWakeWordManifestJSON(&defaults[i])
 		_ = ac.DB.Create(&defaults[i]).Error
 	}
+	_ = ac.syncCascadeKeywordsFile()
 }
 
-// GetWakeWords lists all custom microWakeWord entries.
+func (ac *AdminController) syncCascadeKeywordsFile() error {
+	if err := os.MkdirAll(wakeWordStorageDir, 0755); err != nil {
+		return err
+	}
+	var items []models.WakeWord
+	if err := ac.DB.Order("is_active DESC, id ASC").Find(&items).Error; err != nil {
+		return err
+	}
+	type entry struct {
+		Phrase   string `json:"phrase"`
+		Slug     string `json:"slug"`
+		Enabled  bool   `json:"enabled"`
+		IsActive bool   `json:"is_active"`
+	}
+	list := make([]entry, 0, len(items))
+	for _, it := range items {
+		list = append(list, entry{
+			Phrase:   it.Phrase,
+			Slug:     it.Slug,
+			Enabled:  it.Enabled,
+			IsActive: it.IsActive,
+		})
+	}
+	payload := map[string]interface{}{
+		"updated_at": time.Now().UTC().Format(time.RFC3339),
+		"keywords":   list,
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmpPath := filepath.Join(wakeWordStorageDir, "cascade_keywords.json.tmp")
+	finalPath := filepath.Join(wakeWordStorageDir, "cascade_keywords.json")
+	if err := os.WriteFile(tmpPath, raw, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, finalPath)
+}
+
+// GetWakeWords lists all wake word entries and ensures cascade_keywords.json is synced.
 func (ac *AdminController) GetWakeWords(c *gin.Context) {
 	ac.ensureDefaultWakeWords()
+	_ = ac.syncCascadeKeywordsFile()
 
 	var items []models.WakeWord
 	if err := ac.DB.Order("id DESC").Find(&items).Error; err != nil {
@@ -220,6 +274,7 @@ func (ac *AdminController) CreateWakeWord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Không thể tạo từ khóa (có thể mã slug đã tồn tại): " + err.Error()})
 		return
 	}
+	_ = ac.syncCascadeKeywordsFile()
 	c.JSON(http.StatusOK, gin.H{"data": item})
 }
 
@@ -291,6 +346,7 @@ func (ac *AdminController) UpdateWakeWord(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Cập nhật thất bại: " + err.Error()})
 		return
 	}
+	_ = ac.syncCascadeKeywordsFile()
 	c.JSON(http.StatusOK, gin.H{"data": item})
 }
 
@@ -319,6 +375,7 @@ func (ac *AdminController) DeleteWakeWord(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Xóa thất bại: " + err.Error()})
 		return
 	}
+	_ = ac.syncCascadeKeywordsFile()
 	c.JSON(http.StatusOK, gin.H{"message": "Đã xóa từ khóa"})
 }
 
@@ -431,6 +488,7 @@ func (ac *AdminController) setActiveWakeWord(item *models.WakeWord) error {
 	}); err != nil {
 		return err
 	}
+	_ = ac.syncCascadeKeywordsFile()
 	return writeActiveWakeWordMetadata(item)
 }
 
