@@ -329,7 +329,28 @@ func getWakeCheckASRClient() (*funasr.Funasr, error) {
 	return wakeCheckASRClient, nil
 }
 
-func pcm16BytesToFloat32(pcmBytes []byte) []float32 {
+func ulawByteToInt16(u byte) int16 {
+	u = ^u
+	sign := u & 0x80
+	exponent := (u >> 4) & 0x07
+	mantissa := u & 0x0F
+	sample := (int16(mantissa) << 3) + 0x84
+	sample <<= exponent
+	sample -= 0x84
+	if sign != 0 {
+		return -sample
+	}
+	return sample
+}
+
+func pcm16BytesToFloat32(pcmBytes []byte, contentType string) []float32 {
+	if strings.Contains(strings.ToLower(contentType), "mulaw") {
+		out := make([]float32, len(pcmBytes))
+		for i, b := range pcmBytes {
+			out[i] = float32(ulawByteToInt16(b)) / 32768.0
+		}
+		return out
+	}
 	// Strip standard 44-byte RIFF WAV header if provided
 	if len(pcmBytes) > 44 && string(pcmBytes[0:4]) == "RIFF" && string(pcmBytes[8:12]) == "WAVE" {
 		pcmBytes = pcmBytes[44:]
@@ -400,8 +421,13 @@ func (s *WebSocketServer) handleWakeCheck(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	contentType := r.Header.Get("Content-Type")
+	minBytes := wakeCheckMinPCMBytes
+	if strings.Contains(strings.ToLower(contentType), "mulaw") {
+		minBytes = wakeCheckMinPCMBytes / 2
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, wakeCheckMaxBodyBytes+1))
-	if err != nil || len(body) < wakeCheckMinPCMBytes || len(body) > wakeCheckMaxBodyBytes {
+	if err != nil || len(body) < minBytes || len(body) > wakeCheckMaxBodyBytes {
 		_ = json.NewEncoder(w).Encode(wakeCheckResponse{
 			Detected:  false,
 			Reason:    "invalid_audio_length",
@@ -434,8 +460,13 @@ func (s *WebSocketServer) handleWakeCheck(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	pcmFloat := pcm16BytesToFloat32(body)
+	pcmFloat := pcm16BytesToFloat32(body, contentType)
 	transcript, err := asrClient.Process(pcmFloat)
+	if err != nil {
+		// Retry once on stale idle FunASR WebSocket (e.g. broken pipe / EOF)
+		log.Warnf("wake-check ASR first attempt failed, retrying once: device=%s err=%v", deviceID, err)
+		transcript, err = asrClient.Process(pcmFloat)
+	}
 	if err != nil {
 		log.Warnf("wake-check ASR error device=%s prefix=%s bytes=%d err=%v", deviceID, prefixHint, len(body), err)
 		_ = json.NewEncoder(w).Encode(wakeCheckResponse{
