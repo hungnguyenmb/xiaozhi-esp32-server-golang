@@ -129,3 +129,49 @@ func TestInvalidThresholds(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnIgnoresIsolatedNoiseBlipDuringSilence(t *testing.T) {
+	turn := NewTurn(1000)
+	voiceFrame := Frame{PCM: make([]float32, Hop), Voice: true, Probability: 0.9}
+	for i := range voiceFrame.PCM {
+		voiceFrame.PCM[i] = 0.08
+	}
+	if out := turn.Push(voiceFrame); !out.Started {
+		t.Fatal("expected turn start")
+	}
+
+	silenceFrame := Frame{PCM: make([]float32, Hop), Voice: false, Probability: 0.15}
+	blipFrame := Frame{PCM: make([]float32, Hop), Voice: true, Probability: 0.48}
+
+	ended := false
+	// Simulate 1.2s of silence interrupted every 320ms by a single 32ms noise blip
+	for i := 0; i < 40; i++ {
+		f := silenceFrame
+		if i == 10 || i == 20 || i == 30 {
+			f = blipFrame
+		}
+		if turn.Push(f).Ended {
+			ended = true
+			break
+		}
+	}
+	if !ended {
+		t.Fatal("expected silence endpoint despite isolated 32ms noise blips")
+	}
+}
+
+func TestTurnResumesSpeechOnTwoConsecutiveVoicedFrames(t *testing.T) {
+	turn := NewTurn(1000)
+	voiceFrame := Frame{PCM: make([]float32, Hop), Voice: true, Probability: 0.7}
+	silenceFrame := Frame{PCM: make([]float32, Hop), Voice: false, Probability: 0.15}
+	turn.Push(voiceFrame)
+	for i := 0; i < 20; i++ {
+		turn.Push(silenceFrame)
+	}
+	// Two consecutive voiced frames (64ms) should reset idleSamples back to 0
+	turn.Push(voiceFrame)
+	out := turn.Push(voiceFrame)
+	if out.IdleMs != 0 {
+		t.Fatalf("expected IdleMs=0 after 2 consecutive voiced frames, got %d", out.IdleMs)
+	}
+}
