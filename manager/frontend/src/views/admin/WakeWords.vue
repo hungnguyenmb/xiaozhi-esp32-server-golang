@@ -6,50 +6,46 @@
     </div>
 
     <el-alert
-      type="info"
+      type="success"
       :closable="false"
       show-icon
       style="margin-bottom: 16px;"
-      title="Quy trình tạo từ khóa đánh thức tiếng Việt (ESP-SR AFE + microWakeWord)"
-      description="Bước 1: Thêm từ khóa tiếng Việt cần dùng (ưu tiên cụm 3 âm tiết để tránh tỉnh nhầm). Bước 2: Bấm 'Tải Notebook Colab' rồi mở trên Google Colab (T4 GPU miễn phí) và chọn Run All (~30 phút). Bước 3: Tải file .tflite nhận được lên lại mục này để lưu trữ và sẵn sàng nạp vào firmware ESP32-S3."
+      title="Chế độ Cascade 2 tầng (ESP32 bắt tiền tố Hi/Hey/Hello/Okay -> VPS ChunkFormer xác thực tiếng Việt)"
+      description="Chỉ cần thêm từ khóa bắt đầu bằng 'hi', 'hey', 'hello' hoặc 'okay' (VD: 'hi thằng em', 'hello thằng em', 'okay thằng em') và bật công tắc 'Bật' — có hiệu lực ngay sau 1 giây cho mọi robot mà KHÔNG cần train model hay nạp lại firmware!"
     />
 
     <el-card v-loading="loading">
       <el-table :data="items" stripe style="width: 100%;">
-        <el-table-column prop="phrase" label="Từ khóa tiếng Việt" min-width="170">
+        <el-table-column prop="phrase" label="Từ khóa tiếng Việt" min-width="190">
           <template #default="{ row }">
             <strong>{{ row.phrase }}</strong>
             <div style="font-size: 12px; color: #909399;">slug: {{ row.slug }}</div>
           </template>
         </el-table-column>
 
-        <el-table-column label="Trạng thái" width="160">
+        <el-table-column label="Trạng thái Cascade" width="195">
           <template #default="{ row }">
             <el-space direction="vertical" :size="4" alignment="flex-start">
-              <el-tag :type="row.status === 'ready' ? 'success' : 'warning'">
-                {{ row.status === 'ready' ? 'Đã có model' : 'Chưa train' }}
+              <el-tag v-if="row.enabled && hasValidCascadePrefix(row.phrase)" type="success" effect="dark">
+                Hoạt động ngay (VPS)
               </el-tag>
-              <el-tag v-if="row.is_active" type="primary" effect="dark" size="small">
-                Đang dùng trên robot
+              <el-tag v-else-if="row.enabled" type="warning">
+                Thiếu tiền tố Hi/Hello/Okay
+              </el-tag>
+              <el-tag v-else type="info">
+                Đang tắt
+              </el-tag>
+              <el-tag v-if="row.status === 'ready'" type="primary" size="small" plain>
+                Có file .tflite
               </el-tag>
             </el-space>
           </template>
         </el-table-column>
 
-        <el-table-column label="Ngưỡng nhận diện" width="170">
+        <el-table-column prop="notes" label="Ghi chú" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>cutoff: <code>{{ Number(row.probability_cutoff).toFixed(2) }}</code></div>
-            <div style="font-size: 12px; color: #909399;">window: {{ row.sliding_window_size }} frame</div>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="File .tflite" min-width="170">
-          <template #default="{ row }">
-            <template v-if="row.model_file_name">
-              <div><code>{{ row.model_file_name }}</code></div>
-              <div style="font-size: 12px; color: #909399;">{{ formatBytes(row.model_file_size) }}</div>
-            </template>
-            <span v-else style="color: #c0c4cc;">Chưa tải lên</span>
+            <span v-if="row.notes">{{ row.notes }}</span>
+            <span v-else style="color: #c0c4cc;">—</span>
           </template>
         </el-table-column>
 
@@ -62,48 +58,27 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="Thao tác" min-width="430" fixed="right">
+        <el-table-column label="Thao tác" min-width="200" fixed="right">
           <template #default="{ row }">
             <el-space wrap>
-              <el-button size="small" type="primary" plain @click="downloadNotebook(row)">
-                Tải Notebook Colab
-              </el-button>
-              <el-button size="small" type="success" plain @click="triggerUpload(row)">
-                Upload .tflite
-              </el-button>
-              <el-button
-                v-if="row.status === 'ready'"
-                size="small"
-                type="warning"
-                :loading="pushingId === row.id"
-                @click="pushToRobots(row)"
-              >
-                Đẩy xuống robot ngay
-              </el-button>
-              <el-button
-                v-if="row.status === 'ready' && !row.is_active"
-                size="small"
-                type="primary"
-                @click="activateItem(row)"
-              >
-                Kích hoạt OTA
-              </el-button>
-              <el-button
-                v-if="row.status === 'ready'"
-                size="small"
-                @click="downloadModel(row)"
-              >
-                Tải .tflite
-              </el-button>
-              <el-button size="small" @click="downloadManifest(row)">
-                Tải .json
-              </el-button>
-              <el-button size="small" @click="openEditDialog(row)">
+              <el-button size="small" type="primary" plain @click="openEditDialog(row)">
                 Sửa
               </el-button>
               <el-button size="small" type="danger" plain @click="deleteItem(row)">
                 Xóa
               </el-button>
+              <el-dropdown trigger="click">
+                <el-button size="small">Nâng cao (.tflite)</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="downloadNotebook(row)">Tải Notebook Colab</el-dropdown-item>
+                    <el-dropdown-item @click="triggerUpload(row)">Upload .tflite</el-dropdown-item>
+                    <el-dropdown-item v-if="row.status === 'ready'" @click="pushToRobots(row)">Đẩy .tflite xuống robot</el-dropdown-item>
+                    <el-dropdown-item v-if="row.status === 'ready'" @click="downloadModel(row)">Tải .tflite</el-dropdown-item>
+                    <el-dropdown-item @click="downloadManifest(row)">Tải .json</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </el-space>
           </template>
         </el-table-column>
@@ -127,10 +102,10 @@
         <el-form-item label="Từ khóa tiếng Việt" prop="phrase">
           <el-input
             v-model="form.phrase"
-            placeholder="VD: chào thằng em, thằng em ơi, tiểu trí ơi..."
+            placeholder="VD: hi thằng em, hello thằng em, okay thằng em..."
           />
-          <div v-if="isShortPhrase" class="form-warn">
-            Lưu ý: Từ khóa 1–2 âm tiết rất dễ tỉnh nhầm khi có tiếng TV/hội thoại. Nên đặt ngưỡng cutoff &ge; 0.90 hoặc thêm thành cụm 3 âm tiết.
+          <div v-if="form.phrase.trim() && !hasValidCascadePrefix(form.phrase)" class="form-warn">
+            Lưu ý: Chế độ Cascade trên ESP32 yêu cầu từ khóa bắt đầu bằng tiền tố <strong>hi</strong>, <strong>hey</strong>, <strong>hello</strong> hoặc <strong>okay</strong> (VD: "hi thằng em").
           </div>
         </el-form-item>
 
@@ -218,6 +193,11 @@ const form = reactive({
 
 const rules = {
   phrase: [{ required: true, message: 'Vui lòng nhập từ khóa tiếng Việt', trigger: 'blur' }]
+}
+
+const hasValidCascadePrefix = (phrase) => {
+  const first = (phrase || '').trim().toLowerCase().split(/\s+/)[0] || ''
+  return ['hi', 'hey', 'hello', 'okay', 'ok'].includes(first)
 }
 
 const isShortPhrase = computed(() => {
