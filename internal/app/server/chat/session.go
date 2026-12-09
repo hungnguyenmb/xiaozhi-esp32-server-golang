@@ -895,22 +895,7 @@ func (s *ChatSession) HandleWelcome() {
 			s.completeWelcomePlaybackWait(false)
 			return
 		}
-
-		greetingText := fallbackGreeting
-		if s.llmManager != nil {
-			wakeInstruction := "[Hệ thống] Người dùng vừa gọi từ khóa đánh thức robot để bắt đầu trò chuyện. Hãy nói đúng 1 câu chào mở đầu thật ngắn gọn (dưới 15 từ), tự nhiên và thân thiện theo đúng vai trò, cách xưng hô và lời chào (nếu có) được mô tả trong hướng dẫn của bạn."
-			greetingText = s.llmManager.GeneratePromptAwareShortText(ctx, wakeInstruction, fallbackGreeting)
-		}
-
-		if ctx.Err() != nil || s.clientState.Ctx.Err() != nil {
-			s.completeWelcomePlaybackWait(false)
-			return
-		}
-
-		s.ttsManager.EnqueueTtsStartWithReason(s.clientState.Ctx, "HandleWelcome")
-		err := s.ttsManager.handleTextResponse(ctx, llm_common.LLMResponseStruct{Text: greetingText}, true)
-		s.ttsManager.EnqueueTtsStopWithReason(s.clientState.Ctx, "HandleWelcome natural end")
-		s.ttsManager.RequestTurnEnd(ctx, err)
+		s.playWelcomeGreeting(ctx, fallbackGreeting)
 	}(ctx)
 }
 

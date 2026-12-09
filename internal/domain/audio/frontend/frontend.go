@@ -151,11 +151,23 @@ type Turn struct {
 	pending                   []float32
 	active                    bool
 	idleSamples, voiceSamples int
+	resumeVoiceFrames         int
 }
 type TurnOutput struct {
 	PCM             []float32
 	Started, Ended  bool
 	VoiceMs, IdleMs int64
+}
+
+func frameRMS(pcm []float32) float32 {
+	if len(pcm) == 0 {
+		return 0
+	}
+	var sum float64
+	for _, x := range pcm {
+		sum += float64(x) * float64(x)
+	}
+	return float32(math.Sqrt(sum / float64(len(pcm))))
 }
 
 func NewTurn(silenceMs int) *Turn {
@@ -183,9 +195,25 @@ func (t *Turn) Push(f Frame) TurnOutput {
 		out.PCM = f.PCM
 	}
 	if f.Voice {
-		t.voiceSamples += len(f.PCM)
-		t.idleSamples = 0
+		if t.idleSamples > 0 && len(f.PCM) >= Hop && f.Probability < 0.85 {
+			// Require at least 2 consecutive voiced hops (64ms) or a strong hit
+			// to break trailing silence, so an isolated 32ms noise spike cannot
+			// reset a 1000ms silence endpoint back to 0.
+			t.resumeVoiceFrames++
+			if t.resumeVoiceFrames >= 2 {
+				t.voiceSamples += len(f.PCM)
+				t.idleSamples = 0
+				t.resumeVoiceFrames = 0
+			} else {
+				t.idleSamples += len(f.PCM)
+			}
+		} else {
+			t.voiceSamples += len(f.PCM)
+			t.idleSamples = 0
+			t.resumeVoiceFrames = 0
+		}
 	} else {
+		t.resumeVoiceFrames = 0
 		t.idleSamples += len(f.PCM)
 	}
 	out.VoiceMs = int64(t.voiceSamples) * 1000 / SampleRate
@@ -195,12 +223,24 @@ func (t *Turn) Push(f Frame) TurnOutput {
 	return out
 }
 
-func (t *Turn) End() { t.active = false; t.pending = nil; t.voiceSamples = 0; t.idleSamples = 0 }
+func (t *Turn) End() {
+	t.active = false
+	t.pending = nil
+	t.voiceSamples = 0
+	t.idleSamples = 0
+	t.resumeVoiceFrames = 0
+}
 
 // Classify is separate from native inference so callers can commit an endpoint
 // between two hops produced by the same packet before classifying the next hop.
 func (p *Processor) Classify(f Frame) Frame {
+	wasActive := p.onset.active
 	f.Voice, f.Event = p.onset.observe(f.Probability, p.cfg)
+	// Suppress very-low-energy room hiss (< -44 dBFS) during active-turn
+	// continuation so quiet background noise never stalls silence endpointing.
+	if wasActive && f.Voice && len(f.PCM) >= Hop && f.Probability < p.cfg.Strong && frameRMS(f.PCM) < 0.006 {
+		f.Voice = false
+	}
 	return f
 }
 
