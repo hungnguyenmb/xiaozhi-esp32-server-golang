@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 
+	llm_common "xiaozhi-esp32-server-golang/internal/domain/llm/common"
 	log "xiaozhi-esp32-server-golang/logger"
 )
 
@@ -176,6 +178,7 @@ func createOpenAIChatModel(config map[string]interface{}) (model.ToolCallingChat
 	}
 
 	httpClient := buildThinkingHTTPClient(config, getHTTPClient())
+	httpClient = llm_common.WrapPromptCacheHTTPClient(parsedConfig.Provider, parsedConfig.BaseURL, modelName, httpClient)
 	useMaxCompletionTokens := shouldUseMaxCompletionTokens(parsedConfig.Provider, modelName)
 
 	// 创建OpenAI ChatModel配置
@@ -303,9 +306,10 @@ func (p *EinoLLMProvider) EinoResponseWithTools(ctx context.Context, sessionID s
 
 		log.Infof("[Eino-LLM] 开始处理Eino工具请求 - SessionID: %s, tools: %+v", sessionID, tools)
 
-		// 如果有工具，需要绑定工具到ChatModel
+		// 如果有工具，按名称稳定排序后再绑定到ChatModel，保证 Prompt Caching 前缀一致
 		if len(tools) > 0 {
-			p.chatModel, err = p.chatModel.WithTools(tools)
+			sortedTools := sortToolsDeterministically(tools)
+			p.chatModel, err = p.chatModel.WithTools(sortedTools)
 			if err != nil {
 				log.Errorf("绑定工具失败: %v", err)
 				sendLLMError(responseChan, err)
@@ -495,4 +499,23 @@ func (p *EinoLLMProvider) Close() error {
 // IsValid 检查资源是否有效
 func (p *EinoLLMProvider) IsValid() bool {
 	return p != nil && p.chatModel != nil
+}
+
+func sortToolsDeterministically(tools []*schema.ToolInfo) []*schema.ToolInfo {
+	if len(tools) <= 1 {
+		return tools
+	}
+	sorted := make([]*schema.ToolInfo, len(tools))
+	copy(sorted, tools)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		ni, nj := "", ""
+		if sorted[i] != nil {
+			ni = sorted[i].Name
+		}
+		if sorted[j] != nil {
+			nj = sorted[j].Name
+		}
+		return ni < nj
+	})
+	return sorted
 }

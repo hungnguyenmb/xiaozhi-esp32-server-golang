@@ -3,11 +3,13 @@ package chat
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	data_client "xiaozhi-esp32-server-golang/internal/data/client"
 	config_types "xiaozhi-esp32-server-golang/internal/domain/config/types"
+	"xiaozhi-esp32-server-golang/internal/domain/speaker"
 
 	"github.com/cloudwego/eino/schema"
 	mcp_go "github.com/mark3labs/mcp-go/mcp"
@@ -228,6 +230,45 @@ func TestWaitForTTSTurnDrainIfRootSkipsNestedContexts(t *testing.T) {
 		}
 	case <-waitCtx.Done():
 		t.Fatal("root wait did not finish after TTS item completion")
+	}
+}
+
+func TestGetMessagesKeepsStaticSystemPromptAndDefersDynamicContext(t *testing.T) {
+	manager := newTestLLMManager(data_client.MemoryModeShort)
+	manager.clientState.DeviceConfig.VoiceIdentify = map[string]config_types.SpeakerGroupInfo{
+		"Hung": {Name: "Hung", Prompt: "Người nói là anh Hùng"},
+	}
+
+	user1 := schema.UserMessage("Hôm nay trời thế nào?")
+	msgs1 := manager.GetMessages(context.Background(), user1, 10, &speaker.IdentifyResult{
+		Identified:  true,
+		SpeakerName: "Hung",
+	})
+
+	user2 := schema.UserMessage("Kể một câu chuyện vui đi")
+	msgs2 := manager.GetMessages(context.Background(), user2, 10, nil)
+
+	if len(msgs1) != 2 || len(msgs2) != 2 {
+		t.Fatalf("expected 2 messages each, got %d and %d", len(msgs1), len(msgs2))
+	}
+
+	// System prompt must stay identical across turns (no per-second clock, no speaker prompt).
+	if msgs1[0].Content != msgs2[0].Content {
+		t.Fatalf("expected static system prompt to match across turns:\n1=%q\n2=%q", msgs1[0].Content, msgs2[0].Content)
+	}
+	if strings.Contains(msgs1[0].Content, "当前时间和日期:") {
+		t.Fatalf("expected system prompt not to contain per-second timestamp, got %q", msgs1[0].Content)
+	}
+	if strings.Contains(msgs1[0].Content, "Người nói là anh Hùng") {
+		t.Fatalf("expected speaker prompt to be deferred out of system prompt, got %q", msgs1[0].Content)
+	}
+
+	// Dynamic context must be attached to the outgoing cloned user message without mutating original.
+	if !strings.Contains(msgs1[1].Content, "Người nói là anh Hùng") || !strings.Contains(msgs1[1].Content, "当前时间:") {
+		t.Fatalf("expected dynamic context in outgoing user message, got %q", msgs1[1].Content)
+	}
+	if user1.Content != "Hôm nay trời thế nào?" {
+		t.Fatalf("expected original userMessage not to be mutated, got %q", user1.Content)
 	}
 }
 
