@@ -1,7 +1,6 @@
 package websocket
 
 import (
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -435,11 +434,8 @@ func (s *WebSocketServer) handleWakeCheck(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), wakeCheckASRTimeout)
-	defer cancel()
-
 	pcmFloat := pcm16BytesToFloat32(body)
-	transcript, err := asrClient.Process(ctx, pcmFloat)
+	transcript, err := asrClient.Process(pcmFloat)
 	if err != nil {
 		log.Warnf("wake-check ASR error device=%s prefix=%s bytes=%d err=%v", deviceID, prefixHint, len(body), err)
 		_ = json.NewEncoder(w).Encode(wakeCheckResponse{
