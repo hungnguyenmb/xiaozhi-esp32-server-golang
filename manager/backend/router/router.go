@@ -300,18 +300,6 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 				admin.GET("/chat-settings", adminController.GetChatSettings)
 				admin.PUT("/chat-settings", adminController.UpdateChatSettings)
 
-				// 自定义唤醒词管理（microWakeWord）
-				admin.GET("/wake-words", adminController.GetWakeWords)
-				admin.POST("/wake-words", adminController.CreateWakeWord)
-				admin.PUT("/wake-words/:id", adminController.UpdateWakeWord)
-				admin.DELETE("/wake-words/:id", adminController.DeleteWakeWord)
-				admin.POST("/wake-words/:id/model", adminController.UploadWakeWordModel)
-				admin.GET("/wake-words/:id/model", adminController.DownloadWakeWordModel)
-				admin.GET("/wake-words/:id/manifest", adminController.DownloadWakeWordManifest)
-				admin.GET("/wake-words/:id/notebook", adminController.DownloadWakeWordNotebook)
-				admin.POST("/wake-words/:id/activate", adminController.ActivateWakeWord)
-				admin.POST("/wake-words/:id/push", adminController.PushWakeWordToDevices)
-
 				admin.GET("/ota-configs", adminController.GetOTAConfigs)
 				admin.POST("/ota-configs", adminController.CreateOTAConfig)
 				admin.PUT("/ota-configs/:id", adminController.UpdateOTAConfig)

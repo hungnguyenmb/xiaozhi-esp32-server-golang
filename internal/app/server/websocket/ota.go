@@ -3,9 +3,6 @@ package websocket
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"xiaozhi-esp32-server-golang/internal/data/client"
@@ -101,7 +98,6 @@ func (s *WebSocketServer) handleOta(w http.ResponseWriter, r *http.Request) {
 			Version: "0.9.9",
 			Url:     "",
 		},
-		WakeWord: loadActiveWakeWordInfo(r, otaConfigPrefix),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -134,84 +130,6 @@ func getMqttInfo(deviceId, clientId, otaConfigPrefix, ip string) *MqttInfo {
 		PublishTopic:   client.DeviceMockPubTopicPrefix,
 		SubscribeTopic: client.DeviceMockSubTopicPrefix,
 	}
-}
-
-func resolveWakeWordBaseURL(r *http.Request, otaConfigPrefix string) string {
-	wsURL := strings.TrimSpace(viper.GetString(otaConfigPrefix + "websocket.url"))
-	if wsURL != "" {
-		if parsed, err := url.Parse(wsURL); err == nil && parsed.Host != "" {
-			scheme := "http"
-			if parsed.Scheme == "wss" || parsed.Scheme == "https" {
-				scheme = "https"
-			}
-			return scheme + "://" + parsed.Host
-		}
-	}
-	if r != nil && r.Host != "" {
-		scheme := "http"
-		if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") || r.TLS != nil {
-			scheme = "https"
-		}
-		return scheme + "://" + r.Host
-	}
-	return ""
-}
-
-func loadActiveWakeWordInfo(r *http.Request, otaConfigPrefix string) *WakeWordInfo {
-	raw, err := os.ReadFile(filepath.Join("storage", "wakewords", "active.json"))
-	if err != nil {
-		return nil
-	}
-	var meta struct {
-		Slug              string  `json:"slug"`
-		Phrase            string  `json:"phrase"`
-		SHA256            string  `json:"sha256"`
-		ProbabilityCutoff float64 `json:"probability_cutoff"`
-		SlidingWindowSize int     `json:"sliding_window_size"`
-		ModelFileName     string  `json:"model_file_name"`
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return nil
-	}
-	if meta.Slug == "" || meta.ModelFileName == "" || meta.SHA256 == "" {
-		return nil
-	}
-	modelPath := filepath.Join("storage", "wakewords", filepath.Base(meta.ModelFileName))
-	if _, err := os.Stat(modelPath); err != nil {
-		return nil
-	}
-	baseURL := resolveWakeWordBaseURL(r, otaConfigPrefix)
-	if baseURL == "" {
-		return nil
-	}
-	return &WakeWordInfo{
-		Slug:              meta.Slug,
-		Phrase:            meta.Phrase,
-		SHA256:            meta.SHA256,
-		ProbabilityCutoff: meta.ProbabilityCutoff,
-		SlidingWindowSize: meta.SlidingWindowSize,
-		Url:               baseURL + "/xiaozhi/wake-words/" + filepath.Base(meta.ModelFileName),
-	}
-}
-
-func (s *WebSocketServer) handleWakeWordModel(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	name := strings.TrimPrefix(r.URL.Path, "/xiaozhi/wake-words/")
-	name = filepath.Base(strings.TrimSpace(name))
-	if name == "" || !strings.HasSuffix(strings.ToLower(name), ".tflite") {
-		http.NotFound(w, r)
-		return
-	}
-	fullPath := filepath.Join("storage", "wakewords", name)
-	if _, err := os.Stat(fullPath); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeFile(w, r, fullPath)
 }
 
 // handleOtaActivate 设备激活接口
