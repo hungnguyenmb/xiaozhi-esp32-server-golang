@@ -563,51 +563,6 @@ func (a *App) HandleInjectMsg(ctx context.Context, eventType string, eventData m
 	msg.AudioURL = strings.TrimSpace(msg.AudioURL)
 	mode := strings.ToLower(strings.TrimSpace(msg.Mode))
 
-	if mode == "wake_word_update" {
-		slug, _ := eventData["slug"].(string)
-		phrase, _ := eventData["phrase"].(string)
-		sha, _ := eventData["sha256"].(string)
-		modelFileName, _ := eventData["model_file_name"].(string)
-		cutoff, _ := eventData["probability_cutoff"].(float64)
-		windowSize := 5
-		if wf, ok := eventData["sliding_window_size"].(float64); ok && wf > 0 {
-			windowSize = int(wf)
-		}
-		baseURL := strings.TrimRight(resolveNotifyPublicBaseURL(), "/")
-		modelURL := fmt.Sprintf("%s/xiaozhi/wake-words/%s", baseURL, modelFileName)
-		payloadBytes, _ := json.Marshal(map[string]interface{}{
-			"type":                "wake_word_update",
-			"slug":                slug,
-			"phrase":              phrase,
-			"sha256":              sha,
-			"probability_cutoff":  cutoff,
-			"sliding_window_size": windowSize,
-			"url":                 modelURL,
-		})
-
-		pushed := 0
-		if msg.DeviceId != "" && msg.DeviceId != "*" {
-			cm, exists := a.GetChatManager(msg.DeviceId)
-			if !exists || cm == nil {
-				return "", fmt.Errorf("device %s not found or offline", msg.DeviceId)
-			}
-			if err := cm.SendRawCmd(payloadBytes); err != nil {
-				return "", err
-			}
-			pushed = 1
-		} else {
-			for item := range a.chatManagers.IterBuffered() {
-				if item.Val != nil {
-					if err := item.Val.SendRawCmd(payloadBytes); err == nil {
-						pushed++
-					}
-				}
-			}
-		}
-		log.Infof("wake_word_update pushed to %d online device(s): slug=%s url=%s", pushed, slug, modelURL)
-		return fmt.Sprintf("pushed to %d device(s)", pushed), nil
-	}
-
 	// 验证必要参数
 	if msg.DeviceId == "" {
 		log.Errorf("HandleInjectMsg: device_id is required")
