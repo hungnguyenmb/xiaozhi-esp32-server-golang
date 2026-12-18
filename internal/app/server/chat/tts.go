@@ -1767,18 +1767,53 @@ func extractVoiceID(config map[string]interface{}) string {
 }
 
 // generateTtsOnly 方案 C：仅做 TTS 生成，不发送；返回音频 channel 与发送完成后需调用的 ReleaseFunc
+func (t *TTSManager) waitForTTSPacing(ctx context.Context, isFirstSentence bool) int {
+	frameMs := t.clientState.OutputAudioFormat.FrameDuration
+	if frameMs <= 0 {
+		frameMs = 60
+	}
+	const maxLookaheadMs = 2500
+	bufferedMs := len(t.sessionAudioQueue) * frameMs
+	if isFirstSentence || bufferedMs <= maxLookaheadMs {
+		return bufferedMs
+	}
+	ticker := time.NewTicker(80 * time.Millisecond)
+	defer ticker.Stop()
+	for bufferedMs > maxLookaheadMs {
+		select {
+		case <-ctx.Done():
+			return bufferedMs
+		case <-ticker.C:
+			bufferedMs = len(t.sessionAudioQueue) * frameMs
+		}
+	}
+	return bufferedMs
+}
+
 func (t *TTSManager) generateTtsOnly(ctx context.Context, metricCycle uint64, llmResponse llm_common.LLMResponseStruct) (outputChan <-chan []byte, releaseFunc func(), err error) {
 	if strings.TrimSpace(llmResponse.Text) == "" {
 		return nil, nil, nil
 	}
+	bufferedMs := t.waitForTTSPacing(ctx, llmResponse.IsStart)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	priority := "normal"
+	if llmResponse.IsStart || bufferedMs <= 1200 {
+		priority = "high"
+	}
+	ttsCtx := util.WithTTSRequestMeta(ctx, util.TTSRequestMeta{
+		Priority: priority,
+		BufferMs: bufferedMs,
+	})
 	ttsWrapper, err := t.getTTSProviderInstance()
 	if err != nil {
 		log.Errorf("获取TTS Provider实例失败: %v", err)
 		return nil, nil, err
 	}
 	ttsProviderInstance := ttsWrapper.GetProvider()
-	t.markTtsMetricRequestStart(ctx, metricCycle)
-	ch, err := ttsProviderInstance.TextToSpeechStream(ctx, llmResponse.Text, t.clientState.OutputAudioFormat.SampleRate, t.clientState.OutputAudioFormat.Channels, t.clientState.OutputAudioFormat.FrameDuration)
+	t.markTtsMetricRequestStart(ttsCtx, metricCycle)
+	ch, err := ttsProviderInstance.TextToSpeechStream(ttsCtx, llmResponse.Text, t.clientState.OutputAudioFormat.SampleRate, t.clientState.OutputAudioFormat.Channels, t.clientState.OutputAudioFormat.FrameDuration)
 	if err != nil {
 		pool.Release(ttsWrapper)
 		t.finishTtsMetricRequest(ctx, metricCycle, err)

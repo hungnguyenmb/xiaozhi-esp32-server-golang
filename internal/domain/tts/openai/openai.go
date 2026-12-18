@@ -320,6 +320,12 @@ func (p *OpenAITTSProvider) doRequestWithRetry(ctx context.Context, jsonData []b
 			return nil, nil, fmt.Errorf("创建请求失败: %v", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if meta, ok := util.TTSRequestMetaFromContext(ctx); ok {
+			if meta.Priority != "" {
+				req.Header.Set("X-TTS-Priority", meta.Priority)
+			}
+			req.Header.Set("X-TTS-Buffer-Ms", strconv.Itoa(meta.BufferMs))
+		}
 		key, keyIdx := p.keyPool.next()
 		if key != "" {
 			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", key))
