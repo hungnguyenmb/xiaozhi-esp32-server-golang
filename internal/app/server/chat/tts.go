@@ -1772,7 +1772,7 @@ func (t *TTSManager) waitForTTSPacing(ctx context.Context, isFirstSentence bool)
 	if frameMs <= 0 {
 		frameMs = 60
 	}
-	const maxLookaheadMs = 2500
+	const maxLookaheadMs = 5000
 	bufferedMs := len(t.sessionAudioQueue) * frameMs
 	if isFirstSentence || bufferedMs <= maxLookaheadMs {
 		return bufferedMs
