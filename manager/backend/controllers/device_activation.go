@@ -200,10 +200,10 @@ func (dac *DeviceActivationController) ActivateDevice(c *gin.Context) {
 	var req struct {
 		DeviceId     string `json:"device_id" binding:"required"`
 		ClientId     string `json:"client_id" binding:"required"`
-		Challenge    string `json:"challenge" binding:"required"`
-		Algorithm    string `json:"algorithm" binding:"required"`
-		SerialNumber string `json:"serial_number" binding:"required"`
-		Hmac         string `json:"hmac" binding:"required"`
+		Challenge    string `json:"challenge"`
+		Algorithm    string `json:"algorithm"`
+		SerialNumber string `json:"serial_number"`
+		Hmac         string `json:"hmac"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -245,21 +245,23 @@ func (dac *DeviceActivationController) ActivateDevice(c *gin.Context) {
 		return
 	}
 
-	if device.Challenge != req.Challenge {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"error":   "挑战码错误",
-		})
-		return
-	}
+	if req.Algorithm != "" || device.PreSecretKey != "" {
+		if device.Challenge != req.Challenge {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"error":   "挑战码错误",
+			})
+			return
+		}
 
-	// 验证HMAC（如果pre_secret_key为空则直接通过）
-	if !verifyHMAC(req.Challenge, device.PreSecretKey, req.Hmac) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"error":   "HMAC验证失败",
-		})
-		return
+		// 验证HMAC（如果pre_secret_key为空则直接通过）
+		if !verifyHMAC(req.Challenge, device.PreSecretKey, req.Hmac) {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"error":   "HMAC验证失败",
+			})
+			return
+		}
 	}
 
 	// 激活设备

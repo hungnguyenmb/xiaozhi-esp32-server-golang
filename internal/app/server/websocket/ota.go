@@ -15,7 +15,8 @@ import (
 )
 
 type ActivationRequest struct {
-	Payload ctypes.ActivationPayload `json:"Payload"`
+	Payload *ctypes.ActivationPayload `json:"Payload"`
+	ctypes.ActivationPayload
 }
 
 func (s *WebSocketServer) handleOta(w http.ResponseWriter, r *http.Request) {
@@ -147,8 +148,12 @@ func (s *WebSocketServer) handleOtaActivate(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "请求体解析失败", http.StatusBadRequest)
 		return
 	}
-	// 校验算法
-	if req.Payload.Algorithm != "hmac-sha256" {
+	payload := req.ActivationPayload
+	if req.Payload != nil {
+		payload = *req.Payload
+	}
+	// 校验算法（支持扁平 JSON、Payload 包装及无序列号设备发送的空 JSON {}）
+	if payload.Algorithm != "" && payload.Algorithm != "hmac-sha256" {
 		http.Error(w, "不支持的算法", http.StatusBadRequest)
 		return
 	}
@@ -160,7 +165,7 @@ func (s *WebSocketServer) handleOtaActivate(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "内部服务器错误", http.StatusInternalServerError)
 		return
 	}
-	ok, err := configProvider.VerifyChallenge(r.Context(), deviceId, clientId, req.Payload)
+	ok, err := configProvider.VerifyChallenge(r.Context(), deviceId, clientId, payload)
 	if err != nil {
 		log.Errorf("设备激活校验失败: %v", err)
 		http.Error(w, "设备激活校验失败", http.StatusInternalServerError)
