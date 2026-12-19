@@ -1,6 +1,14 @@
-# Xiaozhi Go trên VPS 194.233.73.211
+# Xiaozhi Go trên VPS Production `180.93.42.96` (đã di trú từ `194.233.73.211`)
 
-## Cấu hình đã cài
+> [!IMPORTANT]
+> **Cập nhật 2026-12-19**: Hệ thống Production Xiaozhi Go đã chuyển hoàn toàn sang VPS Siêu Tốc **`180.93.42.96`** (6 vCPU AMD Ryzen 9 9950X, 11 GiB RAM + 4 GiB Swap, 69 GB NVMe), chạy chuyên biệt cho Xiaozhi Go + cụm 3 worker VieNeu-TTS v3 Turbo Local (`/opt/vieneu-openai-api/`, cổng nội bộ `172.18.0.1:8010`) + ChunkFormer ASR (`128` kết nối, bật `GTCRN` denoiser, `AUDIO_GUARD_TAGGER=0`, `pre_roll_ms=500`, `denoise=false`).
+> - **SSH Production mới**: `ssh -i ~/.ssh/antigravity_key -o BatchMode=yes root@180.93.42.96`
+> - **VPS cũ `194.233.73.211`**: Chỉ còn giữ 3 dự án game; không còn chạy Xiaozhi Go.
+> - **Tài liệu hiện hành**: Xem [AGENTS.md](../../AGENTS.md), [DEPLOYMENT_GUIDE.md](../../DEPLOYMENT_GUIDE.md) và [DEPLOYMENT_LOG.md](DEPLOYMENT_LOG.md). Các mục 1–14 bên dưới là ghi chú cài đặt gốc từ đợt triển khai đầu tiên trên VPS cũ `194.233.73.211`.
+
+---
+
+## Cấu hình đã cài (lịch sử cài đặt gốc trên 194.233.73.211)
 
 - Ubuntu 24.04 x86_64, 6 vCPU AMD EPYC ảo hóa, khoảng 12 GB RAM, AVX2.
 - Backend Go upstream `hackers365/xiaozhi-esp32-server-golang`, release v0.6.5, mã nguồn tham chiếu `bbf9716`.

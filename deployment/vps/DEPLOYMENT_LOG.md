@@ -1,3 +1,28 @@
+# 2026-12-18..19 — Di trú sang VPS `180.93.42.96` & nâng cấp TTS/ASR/OTA
+
+## Hạ tầng VPS Production mới (`180.93.42.96`)
+- Chuyển toàn bộ hệ thống Xiaozhi Go (`adminzeroone.hungnguyenaistem.online`, `otazeroone.hungnguyenaistem.online`), SQLite, Nginx, SSL Let's Encrypt và cấu hình sang VPS Siêu Tốc `180.93.42.96` (Ubuntu 24.04.1 LTS, 6 vCPU AMD Ryzen 9 9950X, 11 GiB RAM + 4 GiB Swap, 69 GB NVMe).
+- Cài khóa SSH `~/.ssh/antigravity_key.pub` vào `/root/.ssh/authorized_keys` (khóa tạm di trú đã xóa khỏi cả 2 VPS).
+- Gỡ bỏ 3 dự án game khỏi `180.93.42.96` để dành toàn bộ tài nguyên cho Xiaozhi Go + VieNeu-TTS + ChunkFormer ASR; 3 dự án game vẫn giữ nguyên trên VPS cũ `194.233.73.211`.
+- Bật UFW (`default deny incoming`; mở `22`, `80`, `443`, `8989` và `172.18.0.0/16 -> 8010`), ghim subnet Docker `172.18.0.0/16` (gateway `172.18.0.1`).
+
+## Nâng cấp Backend Go (nhánh `production`)
+- `38d2a6fc`: Sửa lỗi kích hoạt thiết bị ESP32 qua OTA (`internal/app/server/websocket/ota.go`, `manager/backend/controllers/device_activation.go`) để chấp nhận payload phẳng/`{}` và trả đúng mã `200`/`202`/`400`.
+- `2995e4a6` & `09eb3ca6`: Triển khai JIT TTS lookahead (`maxLookaheadMs = 5000 ms`) và gửi header phân tầng ưu tiên sang TTS router (`internal/util/tts_meta.go`, `internal/app/server/chat/tts.go`, `internal/domain/tts/openai/openai.go`).
+- `24352c8e`: Tăng `DefaultPreRollMs` lên `500 ms` và hỗ trợ cấu hình `chat.audio_preprocess.pre_roll_ms` trong YAML (`internal/domain/audio/frontend/frontend.go`, `internal/app/server/chat/audio_preprocess.go`) để tránh cắt âm đầu nhỏ như `"em"`.
+
+## Cụm VieNeu-TTS 3-Worker + Smart Router (`/opt/vieneu-openai-api/`)
+- Triển khai 3 worker systemd `vieneu-worker@8011..8013` (`worker.py`, `OMP_NUM_THREADS=2`, `MemoryMax=3G`, `VIENEU_TRAIL_SILENCE_MS=350`, fade-out 15 ms chống cụt đuôi câu, 27 giọng nói gồm clone `giacatluong` & `long_tieng_phim`).
+- Triển khai `vieneu-openai-api.service` (`router.py` tại `172.18.0.1:8010`) với route `/vieneu/v1/audio/speech` & `/vieneu/v1/voices` (hiện đủ 27 giọng trên Admin UI), hàng đợi ưu tiên 2 mức (`1000 ms` / `1000–2000 ms`), tràn tải tự động sang VieNeu Cloud V4 (`the-anh`), Cloud-to-Local rescue fallback (15 s), và `sanitize_tts_text()` lọc ký tự cử chỉ robot (`=))`, `:)`, `:)^`, `<-`, `->`, `...`, ...) trước khi đọc (trả WAV im lặng 60 ms `silent-stripped` nếu chỉ toàn ký tự) mà vẫn giữ nguyên văn bản gửi xuống ESP32.
+- Cập nhật `runtime/data/xiaozhi.db`: mặc định `vieneu_tts` (`http://172.18.0.1:8010/vieneu/v1/audio/speech`), dự phòng `vieneu_cloud_v4` và `vps_tts` (Edge).
+
+## Nâng cấp ASR ChunkFormer & Audio Preprocess
+- Mở giới hạn `CHUNKFORMER_MAX_CONNECTIONS=128`, `CHUNKFORMER_QUEUE_CAPACITY=32`, `CHUNKFORMER_HOTWORD_WEIGHT=1.5`; dọn `hotwords.txt` chỉ giữ `Tam Quốc`, `Gia Cát Lượng`, `Tiểu Trí`.
+- Tắt RNNoise trong Go (`denoise: false`, `mode: enforce`, `start: 0.45`, `continue: 0.28`, `strong: 0.68`, `pre_roll_ms: 500`).
+- Bật `GTCRN` 16 kHz denoiser (`AUDIO_GUARD_GTCRN=1`, `wet=0.75`) + bộ lọc hậu kiểm hallucination đơn từ trong `chunkformer_bridge.py`; tắt `CED-Tiny` (`AUDIO_GUARD_TAGGER=0`) do không tương thích đặc trưng Mel với mic ESP32.
+
+---
+
 # 2026-11-24 — backend ASR gate đã phát hành
 
 PR14/15, production bad3c0d9, CI 45226007130 và deploy Actions 45226377103 thành công. Gate enabled/300 ms; snapshot giữ voice/time trước reset; keyword abort được ưu tiên; ASR rỗng tự reopen không cần TTS. Giữ firmware/model/capture/diagnostics và toàn bộ YAML ngoài gate. Backend healthy/restarts=0, HTTPS/OTA/WSS PASS; archive probe 100 mic+47 speaker/dropped=0. Chưa nghiệm thu robot thật. Handoff/hash/rollback và giới hạn ở ASR_INPUT_GATE.md.

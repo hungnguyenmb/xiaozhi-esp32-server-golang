@@ -1,5 +1,33 @@
 # Hướng dẫn tiếp tục dự án Xiaozhi Go
 
+## Môi trường Production hiện tại (Cập nhật 2026-12-19)
+
+- **VPS Production duy nhất**: `180.93.42.96` (VPS Siêu Tốc — Ubuntu 24.04.1 LTS, 6 vCPU AMD Ryzen 9 9950X, 11 GiB RAM + 4 GiB Swap, 69 GB NVMe). **VPS chỉ chạy chuyên biệt cho Xiaozhi Go + VieNeu-TTS + ChunkFormer ASR** (3 dự án game `sandau3d`/`lachong`/`daichien` đã gỡ khỏi VPS này và giữ nguyên trên VPS cũ `194.233.73.211`; `donhang.hungnguyenaistem.online` chạy trên VPS riêng `116.118.44.16`).
+- **Kết nối SSH**: `ssh -i ~/.ssh/antigravity_key -o BatchMode=yes root@180.93.42.96`
+- **Tên miền Production**:
+  - Admin Console: `https://adminzeroone.hungnguyenaistem.online/` (Nginx host -> `127.0.0.1:8080`, static frontend tại `/opt/docker/antigravity/xiaozhi-go/frontend/current`)
+  - OTA & WebSocket: `https://otazeroone.hungnguyenaistem.online/xiaozhi/ota/` và `wss://otazeroone.hungnguyenaistem.online/xiaozhi/v1/` (Nginx host -> `127.0.0.1:8989`)
+- **Docker Stack** (`/opt/docker/antigravity/xiaozhi-go/`, subnet cố định `172.18.0.0/16`, gateway `172.18.0.1`):
+  - `xiaozhi-go-backend-1` (`xiaozhi-go-local:0.6.5`, cổng `127.0.0.1:8080`)
+  - `xiaozhi-go-gateway-1` (`nginx:1.28-alpine`, cổng `0.0.0.0:8989`)
+  - `xiaozhi-go-asr-chunkformer-1` (`CHUNKFORMER_MAX_CONNECTIONS=128`, `CHUNKFORMER_QUEUE_CAPACITY=32`, `CHUNKFORMER_HOTWORD_WEIGHT=1.5`, mount `/opt/docker/antigravity/xiaozhi-go/runtime/audio-guard:/audio-guard:ro` và `chunkformer_bridge.py:ro`; `hotwords.txt` chỉ giữ `Tam Quốc`, `Gia Cát Lượng`, `Tiểu Trí`)
+- **TTS Pipeline (VieNeu v3 Turbo Local 3-Worker Pool + Cloud V4 Overflow)** (`/opt/vieneu-openai-api/`):
+  - 3 worker systemd: `vieneu-worker@8011`, `vieneu-worker@8012`, `vieneu-worker@8013` (`worker.py`, `OMP_NUM_THREADS=2`, `MemoryMax=3G`, `VIENEU_TRAIL_SILENCE_MS=350`, fade-out 15 ms, 27 giọng nói gồm clone `giacatluong` & `long_tieng_phim` trong `/opt/vieneu-openai-api/voices/clones.json`).
+  - Smart Router systemd: `vieneu-openai-api.service` (`router.py` tại `172.18.0.1:8010`, cung cấp `/vieneu/v1/audio/speech` và `/vieneu/v1/voices`). Phân tầng ưu tiên 2 mức (`VIENEU_HIGH_WAIT_MS=1000`, `VIENEU_NORMAL_MIN_WAIT_MS=1000`, `VIENEU_NORMAL_MAX_WAIT_MS=2000`), tự tràn sang VieNeu Cloud V4 (`the-anh`) khi quá tải và có Cloud-to-Local rescue fallback (15 s).
+  - Backend Go (`internal/app/server/chat/tts.go`, `internal/domain/tts/openai/openai.go`, `internal/util/tts_meta.go`): JIT lookahead `5000 ms`, gửi header ưu tiên cho router.
+  - Cấu hình trong `runtime/data/xiaozhi.db`: mặc định `vieneu_tts` (`http://172.18.0.1:8010/vieneu/v1/audio/speech`), dự phòng `vieneu_cloud_v4` và `vps_tts` (Edge).
+- **RÀNG BUỘC BẮT BUỘC về ký tự cử chỉ robot**: Người dùng cố ý yêu cầu LLM sinh các ký tự cảm xúc/cử chỉ (`=))`, `:)`, `:(`, `>:(`, `:?!`, `:?`, `...`, `. .`, `~*~`, `:)^`, `:(~`, `<-`, `->`, `^^`, `__`, `<>`, `><`) để ESP32 nhận và thực hiện cử chỉ vật lý. **TUYỆT ĐỐI KHÔNG** bỏ các ký tự này khỏi prompt LLM hay `sentence_start` gửi xuống robot; việc lọc ký tự chỉ được thực hiện trong `sanitize_tts_text()` của `router.py` trước khi tổng hợp TTS (chuỗi chỉ có ký tự sẽ trả WAV im lặng 60 ms `silent-stripped`).
+- **ASR & Audio Preprocess hiện tại**:
+  - `runtime/config/main_config.yaml`: `chat.audio_preprocess` bật `mode: enforce`, `denoise: false` (RNNoise tắt vì làm tụt biên độ giọng nói 35–100×), `start: 0.45`, `continue: 0.28`, `strong: 0.68`, `pre_roll_ms: 500` (tăng từ 200 ms để không nuốt âm đầu nhẹ như `"em"`, đã cấu hình được trong `frontend.go`/`audio_preprocess.go`).
+  - Trong `asr-chunkformer`: bật `AUDIO_GUARD_GTCRN=1` (`wet=0.75`) để lọc nhiễu nền 16 kHz và bộ lọc hậu kiểm hallucination đơn từ trong `chunkformer_bridge.py`. **Giữ `AUDIO_GUARD_TAGGER=0`** (CED-Tiny không tương thích đặc trưng Mel với mic ESP32 và từng chặn nhầm giọng nói thật).
+- **OTA Activation**: Đã sửa lỗi `HTTP 400` khi ESP32 gửi payload phẳng/`{}` (`ota.go`, `device_activation.go`, commit `38d2a6fc`).
+- **UFW Firewall**: Đang bật (`default deny incoming`; mở `22`, `80`, `443`, `8989`, và `172.18.0.0/16 -> 8010`).
+- **GitHub Actions**: Nhớ đảm bảo Secret `VPS_HOST` trên GitHub repository đã cập nhật sang `180.93.42.96`.
+
+---
+
+## Lịch sử bàn giao trước đó (VPS cũ 194.233.73.211)
+
 - Đọc `DEPLOYMENT_GUIDE.md` trước mọi thay đổi liên quan triển khai. Người dùng yêu cầu deploy qua GitHub Actions; không deploy thủ công để bỏ qua pipeline. Deploy VPS từ nhánh `production`; nhánh tính năng dùng phát triển/CI.
 - Công việc PhoWhisper đang ở nhánh `feat/phowhisper-asr`. Đọc `deployment/vps/PHOWHISPER_PLAN.md` để biết hiện trạng, file dự kiến, checklist, tiêu chí đo và rollback trước khi code.
 - Kế hoạch là tài liệu bàn giao; không tự coi các bước chưa làm là đã được kiểm thử hoặc đã được phép phát hành production.

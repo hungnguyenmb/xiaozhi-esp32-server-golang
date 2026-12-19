@@ -1,3 +1,11 @@
+## Di trú sang VPS Production mới `180.93.42.96` & Nâng cấp Audio/TTS/OTA (2026-12-18..19)
+
+- **VPS Production mới**: `180.93.42.96` (6 vCPU AMD Ryzen 9 9950X, 11 GiB RAM + 4 GiB Swap, 69 GB NVMe), chạy **chuyên biệt** cho Xiaozhi Go + VieNeu-TTS + ChunkFormer ASR. VPS cũ `194.233.73.211` hiện chỉ còn chạy 3 dự án game.
+- **TTS**: Chuyển sang cụm 3 worker VieNeu-TTS v3 Turbo Local (`vieneu-worker@8011..8013`) đứng sau Smart Router `vieneu-openai-api` (`172.18.0.1:8010`, `/vieneu/v1/audio/speech`, `/vieneu/v1/voices`, 27 giọng nói, tràn tải sang Cloud V4, lọc ký tự cử chỉ robot trước khi đọc). Backend Go bật JIT lookahead `5000 ms` và gửi header phân tầng ưu tiên.
+- **ASR & Audio**: ChunkFormer mở tối đa `128` kết nối đồng thời, bật `GTCRN` denoiser (`wet=0.75`, `AUDIO_GUARD_TAGGER=0`) + lọc hallucination đơn từ trong `chunkformer_bridge.py`; `audio_preprocess` giữ `mode: enforce`, `denoise: false`, `pre_roll_ms: 500`.
+- **OTA Activation**: Đã sửa lỗi kích hoạt thiết bị ESP32 (`ota.go`, `device_activation.go`, commit `38d2a6fc`).
+- **Lưu ý CI/CD**: Cần đảm bảo GitHub Secret `VPS_HOST` được cập nhật thành `180.93.42.96`.
+
 ## Sửa lịch sử tool và lỗi đọc ra loa
 
 Đã phát hành PR19/Actions45322232698 ngày2026-11-24, giữ nguyên runtime audio để thử robot.
@@ -24,8 +32,9 @@ Dự án này là hệ thống Backend Voice AI cho phần cứng nhúng ESP32 (
 2. **Backend (Go Core Server + API Manager)**: Ứng dụng Golang chạy dạng Docker container (`backend`) kết nối nội bộ với ASR (Gipformer) và TTS (VieNeu/EdgeTTS), phục vụ giao thức WebSocket `/xiaozhi/v1/` và REST API `:8080`.
 
 ### Thông số máy chủ VPS Production:
-- **Địa chỉ IP**: `194.233.73.211` (Ubuntu 24.04 x86_64, 6 vCPU, 12GB RAM)
-- **Thư mục dự án trên VPS**: `/opt/docker/antigravity/xiaozhi-go/`
+- **Địa chỉ IP**: `180.93.42.96` (VPS Siêu Tốc — Ubuntu 24.04.1 LTS x86_64, 6 vCPU AMD Ryzen 9 9950X, 11 GiB RAM + 4 GiB Swap, 69 GB NVMe; chuyên biệt cho Xiaozhi Go + VieNeu-TTS + ChunkFormer ASR)
+- **VPS cũ (Legacy)**: `194.233.73.211` (không còn chạy Xiaozhi Go; chỉ giữ 3 dự án game)
+- **Thư mục dự án trên VPS**: `/opt/docker/antigravity/xiaozhi-go/` (và cụm TTS tại `/opt/vieneu-openai-api/`)
 - **Domain Quản trị (Admin)**: `https://adminzeroone.hungnguyenaistem.online/`
 - **Domain OTA & WebSocket**: `https://otazeroone.hungnguyenaistem.online/`
 - **Tài khoản SSH kết nối**: `root` qua SSH Private Key (`~/.ssh/antigravity_key`).
@@ -95,7 +104,7 @@ Toàn bộ thông tin nhạy cảm đã được cấu hình trong `Repository S
 
 | Secret Name | Mô tả | Giá trị sử dụng |
 | :--- | :--- | :--- |
-| `VPS_HOST` | Địa chỉ IP của máy chủ VPS | `194.233.73.211` |
+| `VPS_HOST` | Địa chỉ IP của máy chủ VPS | `180.93.42.96` (cập nhật từ VPS cũ `194.233.73.211`) |
 | `VPS_USERNAME` | Tài khoản SSH trên VPS | `root` |
 | `VPS_SSH_KEY` | SSH Private Key xác thực | Khóa đối ứng với `antigravity-ai-agent` trên VPS |
 
@@ -133,9 +142,9 @@ Khi một Agent nhận task phát triển hoặc bảo trì dự án này:
 4. **Kiểm tra sau Deploy**:
    - Kiểm tra Web Admin: `curl -I https://adminzeroone.hungnguyenaistem.online/`
    - Kiểm tra OTA: `curl -I https://otazeroone.hungnguyenaistem.online/xiaozhi/ota/`
-   - Kiểm tra container trên VPS:
+   - Kiểm tra container và cụm TTS trên VPS:
      ```bash
-     ssh -i ~/.ssh/antigravity_key root@194.233.73.211 "docker compose -f /opt/docker/antigravity/xiaozhi-go/compose.yaml ps"
+     ssh -i ~/.ssh/antigravity_key -o BatchMode=yes root@180.93.42.96 "docker compose -f /opt/docker/antigravity/xiaozhi-go/compose.yaml ps && systemctl is-active vieneu-openai-api vieneu-worker@8011 vieneu-worker@8012 vieneu-worker@8013"
      ```
 
 
