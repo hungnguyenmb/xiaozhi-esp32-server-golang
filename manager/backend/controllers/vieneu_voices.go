@@ -82,6 +82,7 @@ func fetchVieNeuVoicesCached(apiURL, apiKey string) ([]VoiceOption, error) {
 
 	var payload struct {
 		Voices []struct {
+			Cloned      bool   `json:"cloned"`
 			ID          string `json:"id"`
 			Slug        string `json:"slug"`
 			Name        string `json:"name"`
@@ -110,6 +111,7 @@ func fetchVieNeuVoicesCached(apiURL, apiKey string) ([]VoiceOption, error) {
 			label = id
 		}
 		result = append(result, VoiceOption{
+			Cloned:      v.Cloned,
 			Value:       id,
 			Label:       label,
 			Gender:      strings.ToLower(strings.TrimSpace(v.Gender)),

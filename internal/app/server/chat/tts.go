@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1724,6 +1725,12 @@ func (t *TTSManager) getTTSProviderInstance() (*pool.ResourceWrapper[tts.TTSProv
 		ttsConfig = t.clientState.DeviceConfig.Tts.Config
 	}
 
+	if len(t.clientState.SpeakerTTSConfig) == 0 && ttsConfig["model"] == "vieneu-v3-turbo" {
+		if voice, ok := t.clientState.SessionVoice.Load().(string); ok {
+			ttsConfig = maps.Clone(ttsConfig)
+			ttsConfig["voice"] = voice
+		}
+	}
 	// 逻辑标识（用于日志与指纹计算）：provider 或 provider:voiceID
 	voiceID := extractVoiceID(ttsConfig)
 	providerLabel := ttsProvider

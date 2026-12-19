@@ -1231,6 +1231,18 @@ func (l *LLMManager) GetMessages(ctx context.Context, userMessage *schema.Messag
 
 	// 构建静态 system prompt（避免每回合变动的时间秒数、声纹或检索记忆破坏 OpenAI / DeepSeek Prompt Cache 前缀）
 	systemPrompt := l.clientState.SystemPrompt
+	if l.clientState.DeviceConfig.Tts.Config["model"] == "vieneu-v3-turbo" {
+		style, _ := l.clientState.SessionStyle.Load().(string)
+		if style == "" {
+			style, _ = l.clientState.DeviceConfig.Tts.Config["zero_one_style"].(string)
+		}
+		switch style {
+		case "giacatluong":
+			systemPrompt += "\nPhong cách Gia Cát Lượng. Nói điềm đạm, nho nhã, phân tích ngắn gọn như quân sư hiến kế."
+		case "hocsinh":
+			systemPrompt += "\nPhong cách Học sinh. Nói lễ phép, hồn nhiên, tò mò và dùng ví dụ gần gũi với trường lớp."
+		}
+	}
 	globalSystemPrompt := strings.TrimSpace(viper.GetString("chat.global_system_prompt"))
 	if globalSystemPrompt != "" {
 		if systemPrompt != "" {

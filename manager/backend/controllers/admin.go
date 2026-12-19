@@ -181,6 +181,7 @@ func (ac *AdminController) GetDeviceConfigs(c *gin.Context) {
 	var device models.Device
 	var agent models.Agent
 	var deviceFound bool
+	var explicitVoice bool
 
 	if err := ac.DB.Where("device_name = ?", deviceID).First(&device).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -351,6 +352,7 @@ func (ac *AdminController) GetDeviceConfigs(c *gin.Context) {
 
 			// 使用设备角色的 Voice
 			if role.Voice != nil && *role.Voice != "" {
+				explicitVoice = true
 				var ttsConfigData map[string]interface{}
 				if err := json.Unmarshal([]byte(response.TTS.JsonData), &ttsConfigData); err == nil {
 					if response.TTS.Provider == "cosyvoice" {
@@ -399,6 +401,7 @@ func (ac *AdminController) GetDeviceConfigs(c *gin.Context) {
 
 		// 使用智能体的 Voice
 		if agent.Voice != nil && *agent.Voice != "" {
+			explicitVoice = true
 			var ttsConfigData map[string]interface{}
 			if err := json.Unmarshal([]byte(response.TTS.JsonData), &ttsConfigData); err == nil {
 				if response.TTS.Provider == "cosyvoice" {
@@ -476,6 +479,9 @@ func (ac *AdminController) GetDeviceConfigs(c *gin.Context) {
 
 	// 记录配置来源
 	response.ConfigSource = configSource
+	if deviceFound && device.Activated && !response.RealtimeEnabled {
+		applyDeviceVoice(&response.TTS, device, explicitVoice)
+	}
 
 	// ==================== 其他配置（VAD、ASR、Memory、VoiceIdentify） ====================
 

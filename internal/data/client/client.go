@@ -80,7 +80,9 @@ type SendAudioData func(audioData []byte) error
 
 // ClientState 表示客户端状态
 type ClientState struct {
-	cmdMu sync.Mutex
+	SessionVoice atomic.Value // string, set only after a successful per-device save
+	SessionStyle atomic.Value
+	cmdMu        sync.Mutex
 
 	IsActivated bool
 	// 对话历史
@@ -751,7 +753,6 @@ type SpeakReadyUDPConfig struct {
 
 // ClientMessage 表示客户端消息
 type ClientMessage struct {
-	ZeroOneProfile string               `json:"zero_one_profile,omitempty"`
 	Type           string               `json:"type"`
 	Reason         string               `json:"reason,omitempty"`
 	DeviceID       string               `json:"device_id,omitempty"`

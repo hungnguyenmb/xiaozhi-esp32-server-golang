@@ -34,6 +34,8 @@ type APIToken struct {
 
 // 设备模型
 type Device struct {
+	ZeroOneVoice string     `json:"-" gorm:"size:128"`
+	ZeroOneStyle string     `json:"-" gorm:"size:32"`
 	ID           uint       `json:"id" gorm:"primarykey"`
 	UserID       uint       `json:"user_id" gorm:"not null"`
 	AgentID      uint       `json:"agent_id" gorm:"not null;default:0"`                                       // 智能体ID，一台设备只能属于一个智能体

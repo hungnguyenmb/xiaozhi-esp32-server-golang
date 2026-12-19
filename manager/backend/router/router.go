@@ -83,6 +83,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			internal.GET("/internal/device/activation-info", deviceActivationController.GetActivationInfo)
 			internal.POST("/internal/device/activate", deviceActivationController.ActivateDevice)
 
+			internal.GET("/internal/device/voices", adminController.DeviceVoices)
+			internal.POST("/internal/device/preferences", adminController.SaveDevicePreference)
 			internal.GET("/configs", adminController.GetDeviceConfigs)
 			internal.GET("/system/configs", adminController.GetSystemConfigs)
 			internal.POST("/internal/history/messages", chatHistoryController.SaveMessage)                         // 保存消息（内部服务接口）

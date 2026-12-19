@@ -4,6 +4,7 @@ import "strings"
 
 // VoiceOption 音色选项
 type VoiceOption struct {
+	Cloned      bool   `json:"-"`
 	Value       string `json:"value"`                 // 音色值
 	Label       string `json:"label"`                 // 音色显示名称
 	Gender      string `json:"gender,omitempty"`      // male | female

@@ -62,6 +62,7 @@ const (
 )
 
 type ChatSession struct {
+	voiceMenu       voiceMenu
 	clientState     *ClientState
 	asrManager      *ASRManager
 	ttsManager      *TTSManager
@@ -1830,6 +1831,10 @@ func (s *ChatSession) actionDoChat(ctx context.Context, text string, speakerResu
 	if err := s.switchTTSForSpeaker(speakerResult); err != nil {
 		log.Warnf("切换TTS失败: %v", err)
 		// 不中断流程，继续使用当前TTS
+	}
+
+	if reply := s.handleVoiceMenu(ctx, trimmedText); reply != "" {
+		return s.AddTextToTTSQueue(reply)
 	}
 
 	// 直接创建Eino原生消息
