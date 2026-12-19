@@ -17,7 +17,7 @@ type voicePreferences interface {
 	SaveRobotPreference(context.Context, string, string, string, string) error
 }
 
-// The ASR queue processes these turns serially. No menu or catalog request at hello.
+// ASR turns and local tool calls share one menu protected by voiceMenuMu.
 type voiceMenu struct {
 	until          time.Time
 	all, filtered  []types.RobotVoice
@@ -29,19 +29,29 @@ type voiceMenu struct {
 
 const voicePageSize = 5
 
-var voiceCommand = regexp.MustCompile(`^((em ơi|robot ơi|em|robot|bạn|hãy|cho anh|cho tôi|anh muốn|tôi muốn|giúp anh|giúp tôi) )*(đổi giọng|thay đổi giọng|chọn giọng|chuyển giọng|đổi sang giọng|danh sách giọng|liệt kê giọng|đọc danh sách giọng|đổi phong cách|chọn phong cách)( |$)`)
+var voiceCommand = regexp.MustCompile(`^((em ơi|robot ơi|em|robot|bạn|hãy|cho anh|cho tôi|anh muốn|tôi muốn|giúp anh|giúp tôi) )*(đổi (cho anh |cho tôi )?giọng|thay đổi giọng|chọn giọng|chuyển giọng|đổi sang giọng|((lấy lại|lấy|đọc) )?danh sách (các )?giọng|liệt kê (các )?giọng|có những giọng|đổi phong cách|chọn phong cách)( |$)`)
 
 func voiceText(text string) string {
 	text = strings.ReplaceAll(strings.ToLower(text), ",", " ")
 	return strings.Join(strings.Fields(strings.Trim(text, " \n\t.!?;:")), " ")
 }
 
-func (s *ChatSession) handleVoiceMenu(ctx context.Context, text string) string {
+func (s *ChatSession) supportsVoiceMenu() bool {
 	state := s.clientState
 	cfg := state.DeviceConfig
-	if !state.IsActivated || cfg.RealtimeEnabled || cfg.Tts.Provider != "openai" || cfg.Tts.Config["model"] != "vieneu-v3-turbo" {
+	return state.IsActivated && !cfg.RealtimeEnabled && cfg.Tts.Provider == "openai" && cfg.Tts.Config["model"] == "vieneu-v3-turbo"
+}
+
+func (s *ChatSession) handleVoiceMenu(ctx context.Context, text string) string {
+	if !s.supportsVoiceMenu() {
 		return ""
 	}
+	s.voiceMenuMu.Lock()
+	defer s.voiceMenuMu.Unlock()
+	if ctx.Err() != nil {
+		return ""
+	}
+	state := s.clientState
 	m := &s.voiceMenu
 	text = voiceText(text)
 	if time.Now().After(m.until) && !voiceCommand.MatchString(text) {
@@ -80,6 +90,7 @@ func (m *voiceMenu) turn(ctx context.Context, text string, store voicePreference
 		for _, prefix := range []string{"nói ", "cho anh ", "cho tôi ", "sang "} {
 			text = strings.TrimPrefix(text, prefix)
 		}
+		text = strings.TrimSuffix(text, " nào")
 		if !m.style {
 			voices, err := store.RobotVoices(ctx)
 			if err != nil || len(voices) == 0 {
@@ -127,7 +138,7 @@ func (m *voiceMenu) turn(ctx context.Context, text string, store voicePreference
 		if choice := m.choose(text); choice.ID != "" {
 			m.pending = choice
 		} else if m.filter(text) || cmd != "" {
-			if m.gender == "" && m.region == "" && !strings.Contains(cmd, "danh sách") && !strings.Contains(cmd, "liệt kê") {
+			if m.gender == "" && m.region == "" && !strings.Contains(cmd, "danh sách") && !strings.Contains(cmd, "liệt kê") && !strings.Contains(cmd, "có những") {
 				m.filtered = nil // no numbers have been read yet
 				return say("Anh muốn giọng nam hay nữ, miền Bắc, miền Trung hay miền Nam? Anh cũng có thể nói tên giọng hoặc nói đọc tất cả.")
 			}
@@ -193,7 +204,7 @@ func (m *voiceMenu) filter(text string) bool {
 	default:
 		for _, g := range []string{"nam", "nữ"} {
 			for _, r := range []string{"bắc", "trung", "nam"} {
-				if text == g+" miền "+r || text == g+" "+r {
+				if text == g+" miền "+r || text == g+" "+r || text == "miền "+r+" "+g {
 					gender, region = g, r
 				}
 			}

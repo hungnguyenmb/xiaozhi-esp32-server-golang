@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"xiaozhi-esp32-server-golang/internal/domain/config/types"
+	mcp "xiaozhi-esp32-server-golang/internal/domain/mcp"
 )
 
 type testPreferences struct {
@@ -89,5 +90,86 @@ func TestVoiceMenu(t *testing.T) {
 	_, kind, id = m.turn(context.Background(), "ok", p, "robot", "42")
 	if kind != "style" || id != "hocsinh" || p.calls != 3 {
 		t.Fatal(kind, id, p)
+	}
+}
+
+func TestRobotVoiceRequests(t *testing.T) {
+	p := new(testPreferences)
+	var m voiceMenu
+	for _, c := range []struct{ query, want string }{
+		{"đổi giọng nói cho anh", "miền Bắc"},
+		{"hãy đổi cho anh giọng miền nam nữ", "Mỹ Duyên"},
+		{"có những giọng nữ nào", "Trúc Ly"},
+		{"hãy lấy lại danh sách giọng nói cho anh", "Hải Đăng"},
+		{"danh sách các giọng nói là gì", "Hải Đăng"},
+	} {
+		got, _, _ := m.turn(context.Background(), voiceText(c.query), p, "robot", "42")
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s", c.query, got)
+		}
+	}
+	if p.saves != 0 {
+		t.Fatal("unexpected write")
+	}
+}
+
+func TestVoiceTools(t *testing.T) {
+	InitChatLocalMCPTools()
+	p := new(testPreferences)
+	var menu voiceMenu
+	run := func(ctx context.Context, text string) string {
+		reply, _, _ := menu.turn(ctx, voiceText(text), p, "robot", "42")
+		return reply
+	}
+	ctx := context.WithValue(context.Background(), voiceToolKey{}, run)
+	invoke := func(name, args, want string) {
+		t.Helper()
+		tool, ok := mcp.GetLocalMCPManager().GetToolByName(name)
+		if !ok {
+			t.Fatal(name)
+		}
+		info, err := tool.Info(ctx)
+		if err != nil || info.Name != name {
+			t.Fatal(err, name)
+		}
+		schema, err := info.ParamsOneOf.ToOpenAPIV3()
+		if err != nil || schema == nil {
+			t.Fatal(name, err)
+		}
+		if name == "list_voices" {
+			if schema.Properties["gender"] == nil || schema.Properties["region"] == nil || len(schema.Required) != 0 {
+				t.Fatal(schema.Properties, schema.Required)
+			}
+		} else if schema.Properties["name"] == nil {
+			t.Fatal(name)
+		}
+		result, err := tool.InvokableRun(ctx, args)
+		if err != nil || !strings.Contains(result, want) {
+			t.Fatal(result, err)
+		}
+	}
+	invoke("list_voices", `{"gender":"nữ","region":"miền nam"}`, "Mỹ Duyên")
+	if len(menu.filtered) != 1 || !strings.Contains(run(ctx, "chọn số một"), "Mỹ Duyên") {
+		t.Fatal(menu)
+	}
+	invoke("change_voice", `{"name":"đồng ý"}`, "miền Bắc")
+	invoke("change_voice", `{"name":"Trúc Ly"}`, "đồng ý")
+	if p.saves != 0 || menu.pending.ID != "v7" {
+		t.Fatal(menu)
+	}
+	if !strings.Contains(run(ctx, "đồng ý"), "Trúc Ly") || p.saves != 1 {
+		t.Fatal(menu)
+	}
+	invoke("change_style", `{"name":"Học sinh"}`, "đồng ý")
+	run(ctx, "hủy")
+	invoke("list_voices", `{}`, "đọc tiếp")
+	if !strings.Contains(run(ctx, "đọc tiếp"), "Quốc Tuấn") {
+		t.Fatal(menu)
+	}
+	invoke("list_voices", `{"gender":"invalid"}`, "INVALID_ARGUMENT")
+	p.failed = true
+	invoke("list_voices", `{}`, "chưa lấy được")
+	if p.saves != 1 {
+		t.Fatal("unexpected write")
 	}
 }

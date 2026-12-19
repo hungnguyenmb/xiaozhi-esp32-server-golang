@@ -49,6 +49,21 @@ func InitChatLocalMCPTools() {
 			Params:      struct{}{},
 			Handle:      clearConversationHistoryHandler,
 		},
+		"list_voices": {
+			Name:        "list_voices",
+			Description: "Khi được hỏi có giọng nào hoặc muốn tìm giọng theo giới tính, vùng miền, luôn gọi công cụ này. Đọc đúng tên và thứ tự trả về, không tự đặt tên.",
+			Params:      voiceListParams{}, Handle: voiceToolHandler("list_voices"),
+		},
+		"change_voice": {
+			Name:        "change_voice",
+			Description: "Đề nghị chọn giọng đọc theo tên trong danh sách. Hỏi xác nhận, chưa lưu. Nếu chưa rõ tên hãy gọi list_voices.",
+			Params:      voiceNameParams{}, Handle: voiceToolHandler("change_voice"),
+		},
+		"change_style": {
+			Name:        "change_style",
+			Description: "Đề nghị chọn phong cách trả lời Gia Cát Lượng hoặc Học sinh. Hỏi xác nhận, chưa lưu.",
+			Params:      voiceNameParams{}, Handle: voiceToolHandler("change_style"),
+		},
 		"switch_device_role": {
 			Name:        "switch_device_role",
 			Description: "Sử dụng khi người dùng yêu cầu chuyển thiết bị hiện tại sang một vai trò khác; tham số role_name hỗ trợ tìm kiếm gần đúng theo vai trò hệ thống và vai trò của người dùng",

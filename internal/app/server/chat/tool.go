@@ -148,6 +148,9 @@ func newToolCallExecutor(manager *LLMManager, ctx context.Context) *toolCallExec
 		toolCtx = context.WithValue(ctx, "chat_session_operator", chatSessionOperator)
 	}
 
+	if manager != nil && manager.session != nil {
+		toolCtx = context.WithValue(toolCtx, voiceToolKey{}, manager.session.handleVoiceMenu)
+	}
 	return &toolCallExecutor{
 		manager:       manager,
 		ctx:           ctx,

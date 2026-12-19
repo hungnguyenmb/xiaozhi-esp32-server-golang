@@ -62,6 +62,7 @@ const (
 )
 
 type ChatSession struct {
+	voiceMenuMu     sync.Mutex
 	voiceMenu       voiceMenu
 	clientState     *ClientState
 	asrManager      *ASRManager
@@ -1853,6 +1854,11 @@ func (s *ChatSession) actionDoChat(ctx context.Context, text string, speakerResu
 	if err != nil {
 		log.Errorf("获取设备 %s 的工具失败: %v", clientState.DeviceID, err)
 		mcpTools = make(map[string]tool.InvokableTool)
+	}
+	if !s.supportsVoiceMenu() {
+		delete(mcpTools, "list_voices")
+		delete(mcpTools, "change_voice")
+		delete(mcpTools, "change_style")
 	}
 	if !hasAvailableKnowledgeBase(clientState.DeviceConfig.KnowledgeBases) {
 		if _, ok := mcpTools["search_knowledge"]; ok {
