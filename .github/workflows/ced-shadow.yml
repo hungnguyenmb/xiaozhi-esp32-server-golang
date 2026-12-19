@@ -1,0 +1,28 @@
+name: Deploy CED-Tiny shadow
+on:
+  push:
+    branches: [production]
+    paths: ['.github/workflows/ced-shadow.yml']
+permissions:
+  contents: read
+concurrency:
+  group: xiaozhi-production-services
+  cancel-in-progress: false
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "deployment/vps/ced_shadow"
+          target: "/root/ced-shadow-${{ github.run_id }}-${{ github.run_attempt }}"
+      - uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: bash /root/ced-shadow-${{ github.run_id }}-${{ github.run_attempt }}/deployment/vps/ced_shadow/deploy.sh
