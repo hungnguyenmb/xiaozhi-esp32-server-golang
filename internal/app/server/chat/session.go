@@ -862,7 +862,7 @@ func (s *ChatSession) HandleNotActivated() {
 	sessionCtx := s.clientState.SessionCtx.Get(s.clientState.Ctx)
 	ctx := s.clientState.AfterAsrSessionCtx.Get(sessionCtx)
 	err = s.ttsManager.handleTextResponse(ctx, llm_common.LLMResponseStruct{
-		Text: fmt.Sprintf("请在后台添加设备，激活码: %s", code),
+		Text: fmt.Sprintf("Vui lòng thêm thiết bị trong trang quản trị, mã kích hoạt của bạn là: %s", code),
 	}, false)
 	s.ttsManager.RequestTurnEnd(ctx, err)
 
@@ -1747,7 +1747,7 @@ func (s *ChatSession) actionDoChat(ctx context.Context, text string, speakerResu
 			if isExitKeyword {
 				s.finishOpenClawWarmup("", true)
 				exited := openclawManager.ExitMode(agentID, deviceID)
-				_ = s.AddTextToTTSQueue("已退出OpenClaw模式")
+				_ = s.AddTextToTTSQueue("Đã thoát chế độ OpenClaw")
 				log.Infof("设备 %s 退出OpenClaw模式: agent=%s exited=%v", deviceID, agentID, exited)
 				return nil
 			}
@@ -1777,7 +1777,7 @@ func (s *ChatSession) actionDoChat(ctx context.Context, text string, speakerResu
 					err,
 				)
 				openclawManager.ExitMode(agentID, deviceID)
-				_ = s.AddTextToTTSQueue("OpenClaw当前不可用，已退出OpenClaw模式")
+				_ = s.AddTextToTTSQueue("OpenClaw hiện không khả dụng, đã thoát chế độ OpenClaw")
 			} else {
 				s.startOpenClawWarmup(messageID, text)
 				log.Infof("OpenClaw发送STT成功: agent=%s device=%s session=%s message_id=%s", agentID, deviceID, openclawSessionID, messageID)
@@ -1787,11 +1787,11 @@ func (s *ChatSession) actionDoChat(ctx context.Context, text string, speakerResu
 
 		if isEnterKeyword {
 			if !openclawManager.EnterMode(agentID, deviceID) {
-				_ = s.AddTextToTTSQueue("OpenClaw当前不可用，请稍后再试")
+				_ = s.AddTextToTTSQueue("OpenClaw hiện không khả dụng, vui lòng thử lại sau")
 				log.Warnf("设备 %s 进入OpenClaw模式失败: agent=%s agent session not ready", deviceID, agentID)
 				return nil
 			}
-			_ = s.AddTextToTTSQueue("已进入OpenClaw模式，请继续说")
+			_ = s.AddTextToTTSQueue("Đã vào chế độ OpenClaw, mời bạn nói tiếp")
 			log.Infof("设备 %s 进入OpenClaw模式: agent=%s trigger=%q", deviceID, agentID, openClawLogSnippet(trimmedText, 32))
 			return nil
 		}

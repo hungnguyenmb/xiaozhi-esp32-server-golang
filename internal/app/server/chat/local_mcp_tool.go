@@ -39,31 +39,31 @@ func InitChatLocalMCPTools() {
 		},*/
 		"exit_conversation": {
 			Name:        "exit_conversation",
-			Description: "当用户明确表示要结束对话、退出系统或告别时使用，用于优雅地关闭当前聊天会话",
+			Description: "Sử dụng khi người dùng bày tỏ rõ ràng muốn kết thúc cuộc trò chuyện, thoát hệ thống hoặc chào tạm biệt để đóng phiên trò chuyện hiện tại",
 			Params:      struct{}{},
 			Handle:      exitConversationHandler,
 		},
 		"clear_conversation_history": {
 			Name:        "clear_conversation_history",
-			Description: "当用户要求清空、清除或重置历史对话记录时使用，用于清空当前会话的所有历史对话内容",
+			Description: "Sử dụng khi người dùng yêu cầu xóa, dọn sạch hoặc đặt lại lịch sử trò chuyện của phiên hiện tại",
 			Params:      struct{}{},
 			Handle:      clearConversationHistoryHandler,
 		},
 		"switch_device_role": {
 			Name:        "switch_device_role",
-			Description: "当用户要求把当前设备切换到某个角色时使用，参数 role_name 支持模糊匹配（会在全局角色和该设备所属用户角色中匹配）",
+			Description: "Sử dụng khi người dùng yêu cầu chuyển thiết bị hiện tại sang một vai trò khác; tham số role_name hỗ trợ tìm kiếm gần đúng theo vai trò hệ thống và vai trò của người dùng",
 			Params:      SwitchDeviceRoleParams{},
 			Handle:      switchDeviceRoleHandler,
 		},
 		"restore_device_default_role": {
 			Name:        "restore_device_default_role",
-			Description: "当用户要求恢复设备默认角色、取消当前设备角色覆盖时使用",
+			Description: "Sử dụng khi người dùng yêu cầu khôi phục vai trò mặc định của thiết bị và hủy vai trò đang ghi đè",
 			Params:      struct{}{},
 			Handle:      restoreDeviceDefaultRoleHandler,
 		},
 		"search_knowledge": {
 			Name:        "search_knowledge",
-			Description: "当用户问题需要事实依据、流程规则、参数细节、文档条款时，检索当前智能体关联知识库并返回相关片段；可选传 knowledge_base_ids 仅查指定知识库；闲聊或纯创作场景不要调用",
+			Description: "Tra cứu kho kiến thức liên kết với trợ lý khi câu hỏi cần thông tin chính xác, quy trình, thông số hoặc tài liệu; có thể truyền knowledge_base_ids để lọc theo kho cụ thể; không gọi khi tán gẫu thông thường",
 			Params:      SearchKnowledgeParams{},
 			Handle:      searchKnowledgeHandler,
 		},
@@ -111,13 +111,13 @@ func RegisterLocalMcpFunc(name string, description string, params any, handle mc
 }
 
 type SwitchDeviceRoleParams struct {
-	RoleName string `json:"role_name" description:"目标角色名称，支持模糊匹配" required:"true"`
+	RoleName string `json:"role_name" description:"Tên vai trò muốn chuyển sang, hỗ trợ tìm gần đúng" required:"true"`
 }
 
 type SearchKnowledgeParams struct {
-	Query            string `json:"query" description:"要检索的查询内容" required:"true"`
-	TopK             int    `json:"top_k,omitempty" description:"返回条数，默认5"`
-	KnowledgeBaseIDs []uint `json:"knowledge_base_ids,omitempty" description:"可选：仅在这些知识库ID内检索（当前智能体已关联）"`
+	Query            string `json:"query" description:"Nội dung cần tra cứu" required:"true"`
+	TopK             int    `json:"top_k,omitempty" description:"Số kết quả trả về, mặc định 5"`
+	KnowledgeBaseIDs []uint `json:"knowledge_base_ids,omitempty" description:"Tùy chọn: chỉ tra cứu trong các ID kho kiến thức này"`
 }
 
 // playMusicHandler 播放音乐的处理函数
@@ -129,7 +129,7 @@ func playMusicHandler(ctx context.Context, argumentsInJSON string) (string, erro
 
 	if argumentsInJSON != "" {
 		if err := json.Unmarshal([]byte(argumentsInJSON), &params); err != nil {
-			response := NewErrorResponse("play_music", "参数解析失败", "PARSE_ERROR", "请检查参数格式是否正确")
+			response := NewErrorResponse("play_music", "Không thể phân tích tham số", "PARSE_ERROR", "Vui lòng kiểm tra lại định dạng tham số")
 			return response.ToJSON()
 		}
 	}
@@ -138,11 +138,11 @@ func playMusicHandler(ctx context.Context, argumentsInJSON string) (string, erro
 	audioData, realMusicName, err := GetMusicAudioData(ctx, &params)
 	if err != nil {
 		log.Errorf("获取音乐数据失败: %v", err)
-		response := NewErrorResponse("play_music", fmt.Sprintf("获取音乐数据失败: %v", err), "PLAYBACK_ERROR", "请检查音乐名称或网络连接")
+		response := NewErrorResponse("play_music", fmt.Sprintf("Không tải được dữ liệu nhạc: %v", err), "PLAYBACK_ERROR", "Vui lòng kiểm tra tên bài hát hoặc kết nối mạng")
 		return response.ToJSON()
 	} else {
 		// 成功播放 - 动作类响应，终止后续处理
-		response := NewAudioResponse("play_music", "play_music", fmt.Sprintf("开始播放音乐: %s", realMusicName), true, audioData)
+		response := NewAudioResponse("play_music", "play_music", fmt.Sprintf("Bắt đầu phát nhạc: %s", realMusicName), true, audioData)
 		response.MusicName = realMusicName
 		return response.ToJSON()
 	}
@@ -224,14 +224,14 @@ func exitConversationHandler(ctx context.Context, argumentsInJSON string) (strin
 	}
 
 	// 创建动作类响应 - 终止性操作
-	response := NewActionResponse("exit_conversation", "exit_conversation", "对话即将结束，感谢您的使用！", "exiting", true)
+	response := NewActionResponse("exit_conversation", "exit_conversation", "Cuộc trò chuyện sắp kết thúc, cảm ơn bạn đã sử dụng!", "exiting", true)
 	response.UserState = "conversation_ended"
-	response.Instruction = "对话已结束，请不要生成额外的文本回复"
+	response.Instruction = "Cuộc trò chuyện đã kết thúc, vui lòng không sinh thêm văn bản trả lời"
 	response.Metadata = map[string]string{
-		"reason":           reason,
-		"exit_code":        "0",
-		"farewell_chinese": "再见！期待下次与您交流。",
-		"farewell_english": "Goodbye! Looking forward to our next conversation.",
+		"reason":              reason,
+		"exit_code":           "0",
+		"farewell_vietnamese": "Tạm biệt! Hẹn gặp lại bạn ở cuộc trò chuyện tiếp theo.",
+		"farewell_english":    "Goodbye! Looking forward to our next conversation.",
 	}
 
 	log.Infof("退出对话处理完成，原因: %s", reason)
@@ -281,7 +281,7 @@ func clearConversationHistoryHandler(ctx context.Context, argumentsInJSON string
 				return "", err
 			} else {
 				// 成功清空 - 动作类响应，但不终止对话
-				response := NewActionResponse("clear_conversation_history", "clear_history", "历史对话已成功清空，您可以开始全新的对话。", "completed", false)
+				response := NewActionResponse("clear_conversation_history", "clear_history", "Đã xóa sạch lịch sử trò chuyện, bạn có thể bắt đầu cuộc trò chuyện mới.", "completed", false)
 				response.Metadata = map[string]string{
 					"reason": reason,
 					"status": "cleared",
@@ -305,16 +305,16 @@ func switchDeviceRoleHandler(ctx context.Context, argumentsInJSON string) (strin
 
 	var params SwitchDeviceRoleParams
 	if argumentsInJSON == "" {
-		response := NewErrorResponse("switch_device_role", "缺少参数 role_name", "MISSING_ROLE_NAME", "请提供要切换的角色名称")
+		response := NewErrorResponse("switch_device_role", "Thiếu tham số role_name", "MISSING_ROLE_NAME", "Vui lòng cung cấp tên vai trò muốn chuyển sang")
 		return response.ToJSON()
 	}
 	if err := json.Unmarshal([]byte(argumentsInJSON), &params); err != nil {
-		response := NewErrorResponse("switch_device_role", "参数解析失败", "PARSE_ERROR", "请检查 role_name 参数格式")
+		response := NewErrorResponse("switch_device_role", "Không thể phân tích tham số", "PARSE_ERROR", "Vui lòng kiểm tra định dạng tham số role_name")
 		return response.ToJSON()
 	}
 	params.RoleName = strings.TrimSpace(params.RoleName)
 	if params.RoleName == "" {
-		response := NewErrorResponse("switch_device_role", "角色名称不能为空", "INVALID_ROLE_NAME", "请提供有效的 role_name")
+		response := NewErrorResponse("switch_device_role", "Tên vai trò không được để trống", "INVALID_ROLE_NAME", "Vui lòng cung cấp role_name hợp lệ")
 		return response.ToJSON()
 	}
 
@@ -323,14 +323,14 @@ func switchDeviceRoleHandler(ctx context.Context, argumentsInJSON string) (strin
 			matchedRoleName, err := chatSessionOperator.LocalMcpSwitchDeviceRole(ctx, params.RoleName)
 			if err != nil {
 				log.Errorf("切换设备角色失败: %v", err)
-				response := NewErrorResponse("switch_device_role", fmt.Sprintf("切换角色失败: %v", err), "SWITCH_ROLE_FAILED", "请尝试更换角色名称或稍后重试")
+				response := NewErrorResponse("switch_device_role", fmt.Sprintf("Chuyển vai trò thất bại: %v", err), "SWITCH_ROLE_FAILED", "Vui lòng thử tên vai trò khác hoặc thử lại sau")
 				return response.ToJSON()
 			}
 
 			response := NewActionResponse(
 				"switch_device_role",
 				"switch_device_role",
-				fmt.Sprintf("已切换到角色：%s", matchedRoleName),
+				fmt.Sprintf("Đã chuyển sang vai trò: %s", matchedRoleName),
 				"completed",
 				false,
 			)
@@ -354,14 +354,14 @@ func restoreDeviceDefaultRoleHandler(ctx context.Context, argumentsInJSON string
 		if chatSessionOperator, ok := chatSessionOperatorValue.(ChatSessionOperator); ok {
 			if err := chatSessionOperator.LocalMcpRestoreDeviceDefaultRole(ctx); err != nil {
 				log.Errorf("恢复设备默认角色失败: %v", err)
-				response := NewErrorResponse("restore_device_default_role", fmt.Sprintf("恢复默认角色失败: %v", err), "RESTORE_ROLE_FAILED", "请稍后重试")
+				response := NewErrorResponse("restore_device_default_role", fmt.Sprintf("Khôi phục vai trò mặc định thất bại: %v", err), "RESTORE_ROLE_FAILED", "Vui lòng thử lại sau")
 				return response.ToJSON()
 			}
 
 			response := NewActionResponse(
 				"restore_device_default_role",
 				"restore_device_default_role",
-				"已恢复设备默认角色",
+				"Đã khôi phục vai trò mặc định của thiết bị",
 				"completed",
 				false,
 			)
@@ -379,13 +379,13 @@ func searchKnowledgeHandler(ctx context.Context, argumentsInJSON string) (string
 	var params SearchKnowledgeParams
 	if argumentsInJSON != "" {
 		if err := json.Unmarshal([]byte(argumentsInJSON), &params); err != nil {
-			response := NewErrorResponse("search_knowledge", "参数解析失败", "PARSE_ERROR", "请检查 query 参数格式")
+			response := NewErrorResponse("search_knowledge", "Không thể phân tích tham số", "PARSE_ERROR", "Vui lòng kiểm tra định dạng tham số query")
 			return response.ToJSON()
 		}
 	}
 	params.Query = strings.TrimSpace(params.Query)
 	if params.Query == "" {
-		response := NewErrorResponse("search_knowledge", "query 不能为空", "INVALID_QUERY", "请提供要检索的内容")
+		response := NewErrorResponse("search_knowledge", "query không được để trống", "INVALID_QUERY", "Vui lòng cung cấp nội dung cần tra cứu")
 		return response.ToJSON()
 	}
 	if params.TopK <= 0 {
@@ -403,7 +403,7 @@ func searchKnowledgeHandler(ctx context.Context, argumentsInJSON string) (string
 
 	hits, err := chatSessionOperator.LocalMcpSearchKnowledge(ctx, params.Query, params.TopK, params.KnowledgeBaseIDs)
 	if err != nil {
-		response := NewErrorResponse("search_knowledge", fmt.Sprintf("信息检索失败: %v", err), "SEARCH_FAILED", "请稍后重试")
+		response := NewErrorResponse("search_knowledge", fmt.Sprintf("Tra cứu thông tin thất bại: %v", err), "SEARCH_FAILED", "Vui lòng thử lại sau")
 		return response.ToJSON()
 	}
 
@@ -413,7 +413,7 @@ func searchKnowledgeHandler(ctx context.Context, argumentsInJSON string) (string
 		"count": len(hits),
 	}
 	if len(hits) == 0 {
-		response := NewContentResponse("search_knowledge", data, "未找到足够相关信息")
+		response := NewContentResponse("search_knowledge", data, "Không tìm thấy thông tin liên quan")
 		return response.ToJSON()
 	}
 
@@ -430,7 +430,7 @@ func searchKnowledgeHandler(ctx context.Context, argumentsInJSON string) (string
 	}
 	msg := strings.TrimSpace(builder.String())
 	if msg == "" {
-		msg = "已获取相关信息"
+		msg = "Đã tìm thấy thông tin liên quan"
 	}
 	response := NewContentResponse("search_knowledge", data, msg)
 	return response.ToJSON()

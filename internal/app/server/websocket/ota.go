@@ -139,13 +139,13 @@ func (s *WebSocketServer) handleOtaActivate(w http.ResponseWriter, r *http.Reque
 	clientId := r.Header.Get("Client-Id")
 	if deviceId == "" || clientId == "" {
 		log.Errorf("缺少Device-Id或Client-Id")
-		http.Error(w, "缺少Device-Id或Client-Id", http.StatusBadRequest)
+		http.Error(w, "Thiếu Device-Id hoặc Client-Id", http.StatusBadRequest)
 		return
 	}
 	var req ActivationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		log.Errorf("激活请求解析失败: %v", err)
-		http.Error(w, "请求体解析失败", http.StatusBadRequest)
+		http.Error(w, "Không thể phân tích nội dung yêu cầu", http.StatusBadRequest)
 		return
 	}
 	payload := req.ActivationPayload
@@ -154,7 +154,7 @@ func (s *WebSocketServer) handleOtaActivate(w http.ResponseWriter, r *http.Reque
 	}
 	// 校验算法（支持扁平 JSON、Payload 包装及无序列号设备发送的空 JSON {}）
 	if payload.Algorithm != "" && payload.Algorithm != "hmac-sha256" {
-		http.Error(w, "不支持的算法", http.StatusBadRequest)
+		http.Error(w, "Thuật toán không được hỗ trợ", http.StatusBadRequest)
 		return
 	}
 
@@ -162,21 +162,21 @@ func (s *WebSocketServer) handleOtaActivate(w http.ResponseWriter, r *http.Reque
 	configProvider, err := user_config.GetProvider(viper.GetString("config_provider.type"))
 	if err != nil {
 		log.Errorf("获取配置Provider失败: %v", err)
-		http.Error(w, "内部服务器错误", http.StatusInternalServerError)
+		http.Error(w, "Lỗi máy chủ nội bộ", http.StatusInternalServerError)
 		return
 	}
 	ok, err := configProvider.VerifyChallenge(r.Context(), deviceId, clientId, payload)
 	if err != nil {
 		log.Errorf("设备激活校验失败: %v", err)
-		http.Error(w, "设备激活校验失败", http.StatusInternalServerError)
+		http.Error(w, "Xác thực kích hoạt thiết bị thất bại", http.StatusInternalServerError)
 		return
 	}
 	if !ok {
 		log.Warnf("设备激活校验未通过: deviceId=%s, clientId=%s", deviceId, clientId)
-		http.Error(w, "设备激活校验未通过", http.StatusAccepted)
+		http.Error(w, "Thiết bị chưa được kích hoạt", http.StatusAccepted)
 		return
 	}
 	// 激活成功，返回200
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("激活成功"))
+	w.Write([]byte("Kích hoạt thành công"))
 }

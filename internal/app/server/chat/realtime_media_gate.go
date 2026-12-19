@@ -19,6 +19,9 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "play_playlist",
 		keywords: []string{
+			"phát danh sách phát",
+			"mở danh sách phát",
+			"phát playlist",
 			"播放歌单",
 			"播放歌单里的歌曲",
 			"播放播放列表",
@@ -28,6 +31,8 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "enqueue_current",
 		keywords: []string{
+			"thêm vào danh sách phát",
+			"thêm vào playlist",
 			"加入歌单",
 			"加入播放列表",
 			"添加到歌单",
@@ -37,6 +42,9 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "resume",
 		keywords: []string{
+			"tiếp tục phát",
+			"phát tiếp",
+			"nghe tiếp",
 			"继续播放",
 			"恢复播放",
 			"继续听",
@@ -47,6 +55,8 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "pause",
 		keywords: []string{
+			"tạm dừng",
+			"dừng lại một chút",
 			"暂停",
 			"先暂停",
 			"先停一下",
@@ -55,6 +65,9 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "stop",
 		keywords: []string{
+			"dừng phát nhạc",
+			"tắt nhạc",
+			"dừng phát",
 			"停止播放",
 			"停止",
 			"停播",
@@ -64,6 +77,9 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "next",
 		keywords: []string{
+			"bài tiếp theo",
+			"chuyển bài",
+			"qua bài",
 			"下一首",
 			"下首",
 			"切到下一首",
@@ -73,6 +89,8 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 	{
 		action: "prev",
 		keywords: []string{
+			"bài trước",
+			"quay lại bài trước",
 			"上一首",
 			"上首",
 			"切到上一首",
@@ -81,6 +99,13 @@ var realtimeMcpAudioControlRules = []realtimeMusicControlRule{
 }
 
 var realtimeMcpAudioExitKeywords = []string{
+	"tạm biệt",
+	"tam biet",
+	"bye",
+	"ngủ đi",
+	"nghỉ đi",
+	"dừng trò chuyện",
+	"kết thúc trò chuyện",
 	"再见",
 	"拜拜",
 	"拜了",

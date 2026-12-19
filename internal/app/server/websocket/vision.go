@@ -35,7 +35,7 @@ func (s *WebSocketServer) handleVisionAPI(w http.ResponseWriter, r *http.Request
 		authToken := r.Header.Get("Authorization")
 		if authToken == "" {
 			log.Errorf("图片识别请求缺少Authorization deviceId=%s", deviceId)
-			http.Error(w, "缺少Authorization", http.StatusBadRequest)
+			http.Error(w, "Thiếu thông tin xác thực Authorization", http.StatusBadRequest)
 			return
 		}
 		authToken = strings.TrimPrefix(authToken, "Bearer ")
@@ -43,7 +43,7 @@ func (s *WebSocketServer) handleVisionAPI(w http.ResponseWriter, r *http.Request
 		err := chat.VisvionAuth(authToken)
 		if err != nil {
 			log.Errorf("图片识别认证失败 deviceId=%s err=%v", deviceId, err)
-			http.Error(w, "图片识别认证失败", http.StatusUnauthorized)
+			http.Error(w, "Xác thực nhận diện hình ảnh thất bại", http.StatusUnauthorized)
 			return
 		}
 		log.Infof("图片识别认证通过 deviceId=%s", deviceId)
@@ -53,14 +53,14 @@ func (s *WebSocketServer) handleVisionAPI(w http.ResponseWriter, r *http.Request
 	question := r.FormValue("question")
 	if question == "" {
 		log.Warnf("图片识别请求缺少question deviceId=%s", deviceId)
-		http.Error(w, "缺少question参数", http.StatusBadRequest)
+		http.Error(w, "Thiếu tham số question", http.StatusBadRequest)
 		return
 	}
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		log.Errorf("图片识别请求缺少file或读取失败 deviceId=%s err=%v", deviceId, err)
-		http.Error(w, "缺少file参数或文件读取失败", http.StatusBadRequest)
+		http.Error(w, "Thiếu tham số file hoặc đọc tệp thất bại", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
@@ -68,7 +68,7 @@ func (s *WebSocketServer) handleVisionAPI(w http.ResponseWriter, r *http.Request
 	fileBytes, err := io.ReadAll(file)
 	if err != nil {
 		log.Errorf("图片识别文件读取失败 deviceId=%s err=%v", deviceId, err)
-		http.Error(w, "文件读取失败", http.StatusInternalServerError)
+		http.Error(w, "Đọc tệp hình ảnh thất bại", http.StatusInternalServerError)
 		return
 	}
 
@@ -78,7 +78,7 @@ func (s *WebSocketServer) handleVisionAPI(w http.ResponseWriter, r *http.Request
 	result, err := chat.HandleVllm(deviceId, fileBytes, question)
 	if err != nil {
 		log.Errorf("图片识别失败 deviceId=%s err=%v", deviceId, err)
-		http.Error(w, "图片识别失败", http.StatusInternalServerError)
+		http.Error(w, "Nhận diện hình ảnh thất bại", http.StatusInternalServerError)
 		return
 	}
 

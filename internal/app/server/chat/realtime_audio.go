@@ -62,7 +62,7 @@ func newRealtimeAudioSession(owner *ChatSession) (*realtimeAudioSession, error) 
 		cfg.Instructions = owner.clientState.SystemPrompt
 	}
 	if memory := strings.TrimSpace(owner.clientState.MemoryContext); memory != "" {
-		cfg.Instructions = strings.TrimSpace(cfg.Instructions) + "\n用户个性化信息:\n" + memory
+		cfg.Instructions = strings.TrimSpace(cfg.Instructions) + "\nThông tin cá nhân hóa người dùng:\n" + memory
 	}
 	for _, message := range owner.clientState.GetMessages(20) {
 		if message == nil || strings.TrimSpace(message.Content) == "" {

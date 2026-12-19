@@ -50,7 +50,7 @@ const (
 	interruptExtraKey      = "interrupt"
 	interruptByExtraKey    = "interrupt_by"
 	interruptStageExtraKey = "interrupt_stage"
-	interruptContentSuffix = " [用户打断]"
+	interruptContentSuffix = " [Người dùng ngắt lời]"
 )
 
 // GetLastMessageID 获取最近保存的消息的 MessageID（用于两阶段保存）

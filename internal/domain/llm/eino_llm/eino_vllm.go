@@ -36,7 +36,7 @@ func (p *EinoLLMProvider) ResponseWithVllm(ctx context.Context, file []byte, tex
 	dialogue := []*schema.Message{
 		&schema.Message{
 			Role:    schema.System,
-			Content: "你是一个专业的图片识别专家，请根据图片内容使用中文回答用户的问题。",
+			Content: "Bạn là chuyên gia nhận diện hình ảnh. Hãy quan sát hình ảnh và trả lời câu hỏi của người dùng bằng tiếng Việt một cách rõ ràng, tự nhiên và ngắn gọn.",
 		},
 		msg,
 	}
