@@ -4,7 +4,7 @@
 - **TTS**: Chuyển sang cụm 3 worker VieNeu-TTS v3 Turbo Local (`vieneu-worker@8011..8013`) đứng sau Smart Router `vieneu-openai-api` (`172.18.0.1:8010`, `/vieneu/v1/audio/speech`, `/vieneu/v1/voices`, 27 giọng nói, tràn tải sang Cloud V4, lọc ký tự cử chỉ robot trước khi đọc). Backend Go bật JIT lookahead `5000 ms` và gửi header phân tầng ưu tiên.
 - **ASR & Audio**: ChunkFormer mở tối đa `128` kết nối đồng thời, bật `GTCRN` denoiser (`wet=0.75`, `AUDIO_GUARD_TAGGER=0`) + lọc hallucination đơn từ trong `chunkformer_bridge.py`; `audio_preprocess` giữ `mode: enforce`, `denoise: false`, `pre_roll_ms: 500`.
 - **OTA Activation**: Đã sửa lỗi kích hoạt thiết bị ESP32 (`ota.go`, `device_activation.go`, commit `38d2a6fc`).
-- **Lưu ý CI/CD**: Cần đảm bảo GitHub Secret `VPS_HOST` được cập nhật thành `180.93.42.96`.
+- **CI/CD**: GitHub Secret `VPS_HOST` đã được cập nhật thành `180.93.42.96`.
 
 ## Sửa lịch sử tool và lỗi đọc ra loa
 

@@ -22,7 +22,7 @@
   - Trong `asr-chunkformer`: bật `AUDIO_GUARD_GTCRN=1` (`wet=0.75`) để lọc nhiễu nền 16 kHz và bộ lọc hậu kiểm hallucination đơn từ trong `chunkformer_bridge.py`. **Giữ `AUDIO_GUARD_TAGGER=0`** (CED-Tiny không tương thích đặc trưng Mel với mic ESP32 và từng chặn nhầm giọng nói thật).
 - **OTA Activation**: Đã sửa lỗi `HTTP 400` khi ESP32 gửi payload phẳng/`{}` (`ota.go`, `device_activation.go`, commit `38d2a6fc`).
 - **UFW Firewall**: Đang bật (`default deny incoming`; mở `22`, `80`, `443`, `8989`, và `172.18.0.0/16 -> 8010`).
-- **GitHub Actions**: Nhớ đảm bảo Secret `VPS_HOST` trên GitHub repository đã cập nhật sang `180.93.42.96`.
+- **GitHub Actions**: Secret `VPS_HOST` trên GitHub repository đã được cập nhật sang `180.93.42.96`.
 
 ---
 
