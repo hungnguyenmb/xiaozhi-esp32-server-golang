@@ -47,9 +47,10 @@ type ChatManager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	helloMu      sync.Mutex
-	helloInited  bool
-	mcpInitState chatMcpInitState
+	helloMu        sync.Mutex
+	helloInited    bool
+	zeroOneProfile atomic.Value // validated profile for this connection
+	mcpInitState   chatMcpInitState
 
 	speakRequestMu      sync.Mutex
 	pendingSpeakRequest *pendingSpeakRequest
@@ -309,6 +310,9 @@ func (c *ChatManager) ReloadDeviceConfig(ctx context.Context) error {
 
 	oldAgentID := c.clientState.AgentID
 	c.clientState.AgentID = deviceConfig.AgentId
+	if profile, ok := c.zeroOneProfile.Load().(string); ok {
+		deviceConfig.ApplyZeroOneProfile(profile)
+	}
 	c.clientState.DeviceConfig = deviceConfig
 	c.clientState.SystemPrompt = deviceConfig.SystemPrompt
 	c.clientState.SpeakerTTSConfig = nil
@@ -492,6 +496,12 @@ func (c *ChatManager) HandleHelloMessage(msg *ClientMessage) error {
 		c.resetOpenClawModeOnHello(prevAgentID, clientState.AgentID)
 	} else {
 		c.resetOpenClawModeOnHello(clientState.AgentID)
+	}
+
+	if isFirstHello && transportType == types_conn.TransportTypeWebsocket && clientState.IsActivated &&
+		clientState.DeviceConfig.ApplyZeroOneProfile(msg.ZeroOneProfile) {
+		c.zeroOneProfile.Store(msg.ZeroOneProfile)
+		clientState.SystemPrompt = clientState.DeviceConfig.SystemPrompt
 	}
 
 	if isFirstHello || requiresFreshHello {
@@ -1667,6 +1677,9 @@ func (c *ChatManager) refreshDeviceConfigOnHello() error {
 
 	prevAgentID := c.clientState.AgentID
 	c.clientState.AgentID = deviceConfig.AgentId
+	if profile, ok := c.zeroOneProfile.Load().(string); ok {
+		deviceConfig.ApplyZeroOneProfile(profile)
+	}
 	c.clientState.DeviceConfig = deviceConfig
 	c.clientState.SystemPrompt = deviceConfig.SystemPrompt
 	c.clientState.SpeakerTTSConfig = nil

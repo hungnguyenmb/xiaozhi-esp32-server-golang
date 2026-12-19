@@ -751,6 +751,7 @@ type SpeakReadyUDPConfig struct {
 
 // ClientMessage 表示客户端消息
 type ClientMessage struct {
+	ZeroOneProfile string               `json:"zero_one_profile,omitempty"`
 	Type           string               `json:"type"`
 	Reason         string               `json:"reason,omitempty"`
 	DeviceID       string               `json:"device_id,omitempty"`
