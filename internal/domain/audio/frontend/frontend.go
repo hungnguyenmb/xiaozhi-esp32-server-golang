@@ -144,10 +144,15 @@ func (d *onsetDetector) observe(probability float32, c Config) (bool, string) {
 	return false, ""
 }
 
+// DefaultPreRollMs keeps enough pre-onset audio so soft initial syllables
+// (e.g., Vietnamese "em", "anh") are never trimmed when onset confirmation lags.
+const DefaultPreRollMs = 500
+
 // Turn assembles accepted audio without deleting weak hops within a sentence.
 // It is also used by live input, making replay share pre-roll and endpoint rules.
 type Turn struct {
 	silenceSamples            int
+	preRollSamples            int
 	pending                   []float32
 	active                    bool
 	idleSamples, voiceSamples int
@@ -171,17 +176,34 @@ func frameRMS(pcm []float32) float32 {
 }
 
 func NewTurn(silenceMs int) *Turn {
+	return NewTurnWithPreRoll(silenceMs, DefaultPreRollMs)
+}
+
+func NewTurnWithPreRoll(silenceMs, preRollMs int) *Turn {
 	if silenceMs < 1 {
 		silenceMs = 500
 	}
-	return &Turn{silenceSamples: silenceMs * SampleRate / 1000}
+	if preRollMs <= 0 {
+		preRollMs = DefaultPreRollMs
+	} else if preRollMs < 100 {
+		preRollMs = 100
+	} else if preRollMs > 1500 {
+		preRollMs = 1500
+	}
+	return &Turn{
+		silenceSamples: silenceMs * SampleRate / 1000,
+		preRollSamples: preRollMs * SampleRate / 1000,
+	}
 }
 func (t *Turn) Push(f Frame) TurnOutput {
 	var out TurnOutput
 	if !t.active {
 		t.pending = append(t.pending, f.PCM...)
 		if !f.Voice {
-			limit := SampleRate * 200 / 1000
+			limit := t.preRollSamples
+			if limit <= 0 {
+				limit = SampleRate * DefaultPreRollMs / 1000
+			}
 			if len(t.pending) > limit {
 				t.pending = append([]float32(nil), t.pending[len(t.pending)-limit:]...)
 			}

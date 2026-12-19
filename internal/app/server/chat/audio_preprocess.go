@@ -30,6 +30,7 @@ type audioPreprocess struct {
 	turn                         *frontend.Turn
 	device, session              string
 	rate, channels, silence      int
+	preRollMs                    int
 	eligible, failed             bool
 	frames, accepted, candidates int
 	rejected, maxQueued          int
@@ -41,7 +42,7 @@ type audioPreprocess struct {
 }
 
 func newAudioPreprocess(device, session string, rate, channels, silence int, eligible bool) *audioPreprocess {
-	p := &audioPreprocess{mode: viper.GetString("chat.audio_preprocess.mode"), cfg: frontend.DefaultConfig(), device: device, session: session, rate: rate, channels: channels, silence: silence, eligible: eligible, since: time.Now()}
+	p := &audioPreprocess{mode: viper.GetString("chat.audio_preprocess.mode"), cfg: frontend.DefaultConfig(), device: device, session: session, rate: rate, channels: channels, silence: silence, preRollMs: frontend.DefaultPreRollMs, eligible: eligible, since: time.Now()}
 	if p.mode == "" {
 		p.mode = "off"
 	}
@@ -53,6 +54,11 @@ func newAudioPreprocess(device, session string, rate, channels, silence int, eli
 	}
 	if viper.IsSet("chat.audio_preprocess.denoise") {
 		p.cfg.Denoise = viper.GetBool("chat.audio_preprocess.denoise")
+	}
+	if viper.IsSet("chat.audio_preprocess.pre_roll_ms") {
+		if v := viper.GetInt("chat.audio_preprocess.pre_roll_ms"); v > 0 {
+			p.preRollMs = v
+		}
 	}
 	if p.mode != "off" && p.mode != "shadow" && p.mode != "enforce" {
 		p.disable(fmt.Errorf("invalid mode %q", p.mode))
@@ -80,8 +86,8 @@ func (p *audioPreprocess) Reset() {
 		p.disable(err)
 		return
 	}
-	p.turn = frontend.NewTurn(p.silence)
-	log.Infof("AUDIO_PREPROCESS setup device=%s session=%s mode=%s epoch=%d denoise=%t start=%.3f continue=%.3f strong=%.3f hop_ms=32 pre_roll_ms=200 native_delay_ms=%.2f", p.device, p.session, p.mode, p.epoch, p.cfg.Denoise, p.cfg.Start, p.cfg.Continue, p.cfg.Strong, p.processor.NativeDelayMs())
+	p.turn = frontend.NewTurnWithPreRoll(p.silence, p.preRollMs)
+	log.Infof("AUDIO_PREPROCESS setup device=%s session=%s mode=%s epoch=%d denoise=%t start=%.3f continue=%.3f strong=%.3f hop_ms=32 pre_roll_ms=%d native_delay_ms=%.2f", p.device, p.session, p.mode, p.epoch, p.cfg.Denoise, p.cfg.Start, p.cfg.Continue, p.cfg.Strong, p.preRollMs, p.processor.NativeDelayMs())
 }
 func (p *audioPreprocess) disable(err error) {
 	p.failed = true

@@ -71,14 +71,15 @@ func TestTurnKeepsOnsetWeakInteriorAndEndpointExactlyOnce(t *testing.T) {
 }
 func TestPreRollBoundedDuringLongBackground(t *testing.T) {
 	turn := NewTurn(400)
+	expectedPreRoll := SampleRate * DefaultPreRollMs / 1000
 	for i := 0; i < 10000; i++ {
 		turn.Push(Frame{PCM: make([]float32, Hop)})
 	}
-	if len(turn.pending) > 3200 {
+	if len(turn.pending) > expectedPreRoll {
 		t.Fatal("unbounded pre-roll")
 	}
 	out := turn.Push(Frame{PCM: make([]float32, Hop), Voice: true})
-	if len(out.PCM) != 3200+Hop {
+	if len(out.PCM) != expectedPreRoll+Hop {
 		t.Fatal("pre-roll trimmed current frame")
 	}
 }
