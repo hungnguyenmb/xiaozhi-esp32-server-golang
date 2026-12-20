@@ -121,7 +121,11 @@ func (ac *AdminController) SaveDevicePreference(c *gin.Context) {
 	if req.AgentID == "" {
 		req.AgentID = "0"
 	}
-	if err := ac.DB.Where("device_name = ? AND activated = ? AND agent_id = ?", req.DeviceID, true, req.AgentID).First(&device).Error; err != nil {
+	query := ac.DB.Where("device_name = ? AND activated = ? AND agent_id = ?", req.DeviceID, true, req.AgentID)
+	if uid := c.GetUint("user_id"); uid != 0 {
+		query = query.Where("user_id = ? AND agent_id <> 0 AND (role_id IS NULL OR role_id = 0)", uid)
+	}
+	if err := query.First(&device).Error; err != nil {
 		c.AbortWithStatus(404)
 		return
 	}

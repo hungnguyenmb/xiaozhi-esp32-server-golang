@@ -163,11 +163,12 @@ type Board struct {
 */
 //如果已经注册了, 不会返回activation
 type OtaResponse struct {
-	Mqtt       *MqttInfo       `json:"mqtt,omitempty"`
-	ServerTime ServerTimeInfo  `json:"server_time"`
-	Firmware   FirmwareInfo    `json:"firmware"`
-	Activation *ActivationInfo `json:"activation,omitempty"`
-	Websocket  WebsocketInfo   `json:"websocket"`
+	ZeroOne    map[string]string `json:"zero_one,omitempty"`
+	Mqtt       *MqttInfo         `json:"mqtt,omitempty"`
+	ServerTime ServerTimeInfo    `json:"server_time"`
+	Firmware   FirmwareInfo      `json:"firmware"`
+	Activation *ActivationInfo   `json:"activation,omitempty"`
+	Websocket  WebsocketInfo     `json:"websocket"`
 }
 
 type WebsocketInfo struct {

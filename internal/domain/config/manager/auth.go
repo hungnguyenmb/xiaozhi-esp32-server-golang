@@ -217,3 +217,14 @@ func (am *ConfigManager) callActivateDeviceAPI(ctx context.Context, deviceId, cl
 
 	return response.Success, nil
 }
+
+// RobotCode is optional and must never prevent normal OTA or activation.
+func (am *ConfigManager) RobotCode(ctx context.Context, mac string) string {
+	var out struct {
+		Code string `json:"robot_code"`
+	}
+	if err := am.client.DoRequest(ctx, http.RequestOptions{Method: "POST", Path: "/api/internal/device/robot-code", QueryParams: map[string]string{"device_id": mac}, Response: &out}); err != nil {
+		return ""
+	}
+	return out.Code
+}

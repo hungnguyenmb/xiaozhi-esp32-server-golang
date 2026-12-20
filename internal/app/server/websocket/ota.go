@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -101,6 +102,17 @@ func (s *WebSocketServer) handleOta(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if provider, err := user_config.GetProvider(viper.GetString("config_provider.type")); err == nil {
+		if source, ok := provider.(interface {
+			RobotCode(context.Context, string) string
+		}); ok {
+			ctx, cancel := context.WithTimeout(r.Context(), 800*time.Millisecond)
+			defer cancel()
+			if code := source.RobotCode(ctx, deviceId); code != "" {
+				respData.ZeroOne = map[string]string{"robot_code": code}
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(respData); err != nil {
 		log.Errorf("OTA响应序列化失败: %v", err)
