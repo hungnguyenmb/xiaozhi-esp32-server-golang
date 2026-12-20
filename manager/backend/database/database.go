@@ -60,6 +60,7 @@ func Init(cfg config.DatabaseConfig) *gorm.DB {
 		&models.User{},
 		&models.APIToken{},
 		&models.Device{},
+		&models.RobotIdentity{},
 		&models.Agent{},
 		&models.KnowledgeBase{},
 		&models.KnowledgeBaseDocument{},

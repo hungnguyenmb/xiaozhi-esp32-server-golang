@@ -76,9 +76,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		api.POST("/setup/initialize", setupController.InitializeDatabase)
 
 		// 内部服务接口（服务间 Token 认证）
+		controllers.RegisterIntegration(api, db, ttsPreviewController.PreviewUserTTS)
 		internal := api.Group("")
 		internal.Use(middleware.InternalServiceAuth(internalAuthToken))
 		{
+			internal.POST("/internal/device/robot-code", deviceActivationController.RobotCode)
 			internal.GET("/internal/device/check-activation", deviceActivationController.CheckDeviceActivation)
 			internal.GET("/internal/device/activation-info", deviceActivationController.GetActivationInfo)
 			internal.POST("/internal/device/activate", deviceActivationController.ActivateDevice)

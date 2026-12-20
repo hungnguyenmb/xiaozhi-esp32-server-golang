@@ -42,6 +42,8 @@ services:
     environment:
       TZ: Asia/Ho_Chi_Minh
       GOMAXPROCS: "4"
+      ZO_GO_API_KEY: ${ZO_GO_API_KEY:-}
+      ZO_GO_USER_ID: ${ZO_GO_USER_ID:-}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

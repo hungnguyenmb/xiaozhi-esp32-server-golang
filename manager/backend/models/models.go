@@ -342,3 +342,9 @@ func (m *ChatMessage) AfterFind(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// RobotIdentity survives device reactivation. Code is public, never an activation credential.
+type RobotIdentity struct {
+	MAC  string `gorm:"primaryKey;size:17"`
+	Code string `gorm:"uniqueIndex;size:6;not null"`
+}
