@@ -14,5 +14,5 @@ phowhisper-build/
 # Private audio diagnostic recordings
 **/audio-captures/
 
-# Local deployment files
+# Local LAN deployment (runtime DB, secrets, models)
 deployment/local-lan/
