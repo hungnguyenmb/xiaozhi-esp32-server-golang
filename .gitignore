@@ -13,3 +13,6 @@ phowhisper-build/
 
 # Private audio diagnostic recordings
 **/audio-captures/
+
+# Local deployment files
+deployment/local-lan/
